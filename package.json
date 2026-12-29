@@ -1,0 +1,52 @@
+{
+  "name": "better-mcp",
+  "version": "0.0.1",
+  "description": "Define typed MCP tools once and run them locally, over HTTP, or on stdio.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cute-baobao/better-mcp.git"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "typescript",
+    "zod"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "main": "./dist/index.js",
+  "files": [
+    "dist/*.js",
+    "dist/index.d.ts",
+    "README.zh-CN.md"
+  ],
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "npm run build && tsc --noEmit",
+    "test": "npm run check && node --test --test-timeout=15000 test/*.test.mjs",
+    "example": "npm run build && node examples/local.ts",
+    "prepare": "npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/node": "^2.1.3",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/node": "^22.20.8",
+    "typescript": "5.9.3"
+  }
+}
