@@ -1,4 +1,4 @@
-import type { StandardSchemaWithJSON, Tool } from '@modelcontextprotocol/server'
+import { specTypeSchemas, type StandardSchemaWithJSON, type Tool } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import type { BaseContext } from './index.js'
 import { scopesOf } from './access.js'
@@ -35,6 +35,13 @@ function compileTool(name: string, definition: unknown, context?: ContextFactory
   const scopes = scopesOf(spec.scopes)
   if (description !== undefined && typeof description !== 'string') {
     throw new TypeError(`Tool "${name}" needs a string description`)
+  }
+  const annotations = spec.annotations === undefined ? undefined
+    : specTypeSchemas.ToolAnnotations['~standard'].validate(spec.annotations)
+  if (annotations?.issues) throw new TypeError(`Invalid annotations for tool "${name}"`)
+  const metadata = {
+    ...(description !== undefined && { description }),
+    ...(annotations && { annotations: annotations.value }),
   }
 
   const schema = inputSchema(spec.input)
@@ -73,10 +80,10 @@ function compileTool(name: string, definition: unknown, context?: ContextFactory
   }
 
   const definitionForList = {
-    name, ...(description !== undefined && { description }),
+    name, ...metadata,
     inputSchema: json as Tool['inputSchema'],
   }
-  return { name, description, scopes, definitionForList, wireSchema, parse, run }
+  return { name, metadata, scopes, definitionForList, wireSchema, parse, run }
 }
 
 export function compileTools(tools: unknown, context?: ContextFactory) {

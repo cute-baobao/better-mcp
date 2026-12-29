@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { text } from 'node:stream/consumers'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export class CliError extends Error {
   constructor(message: string, readonly kind: 'input_error' | 'setup_error' = 'input_error') {
@@ -14,13 +15,14 @@ export class CliError extends Error {
 
 async function labBin() {
   try {
-    const manifest = new URL(import.meta.resolve('mcp-test-lab/package.json'))
+    const project = createRequire(join(process.cwd(), 'package.json'))
+    const manifest = pathToFileURL(project.resolve('mcp-test-lab/package.json'))
     const pkg = JSON.parse(await readFile(manifest, 'utf8'))
     if (typeof pkg.bin?.['mcp-test-lab'] === 'string') {
       return fileURLToPath(new URL(pkg.bin['mcp-test-lab'], manifest))
     }
   } catch {
-    // This optional peer is only needed by commands that talk to the MCP server.
+    // Test Lab is a development dependency of the calling project.
   }
   throw new CliError('Install MCP Test Lab in this project with npm install -D mcp-test-lab@^2.1.2', 'setup_error')
 }

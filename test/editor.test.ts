@@ -30,7 +30,7 @@ test('the editor completes tool names, input fields and returned data', t => {
     },
   })
   t.after(() => service.dispose())
-  function completions(marker) {
+  function completions(marker: string) {
     const position = source.indexOf(`/*${marker}*/`)
     const info = service.getCompletionsAtPosition(file, position, {})
     return info?.entries.map(entry => entry.name).sort()

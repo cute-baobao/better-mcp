@@ -1,6 +1,6 @@
 {
   "name": "@redbao/better-mcp",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Define typed MCP tools once and run them locally, over HTTP, or on stdio.",
   "license": "MIT",
   "publishConfig": {
@@ -104,11 +104,12 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "check": "npm run build && tsc --noEmit",
-    "test": "npm run check && node --test --test-timeout=15000 test/*.test.mjs",
+    "test": "npm run check && node --test --test-timeout=15000 test/*.test.ts",
     "mcp": "node dist/cli/index.js --entry examples/mcp.ts",
     "test:lab": "npm run --silent mcp -- cases",
-    "test:auth": "npm run build && node --test --test-timeout=20000 test/auth*.test.mjs",
-    "test:package": "node scripts/check-package.mjs",
+    "test:auth": "npm run build && node --test --test-timeout=20000 test/auth*.test.ts",
+    "test:package": "node scripts/check-package.ts",
+    "bench:http": "node --expose-gc scripts/bench-http.ts",
     "example": "npm run build && node examples/local.ts",
     "prepare": "npm run build"
   },
@@ -139,8 +140,7 @@
     "@better-auth/mcp": "^1.7.32",
     "better-auth": "^1.7.32",
     "h3": "^1.15.11 || ^2.0.0",
-    "jose": "^6.3.1",
-    "mcp-test-lab": "^2.1.2"
+    "jose": "^6.3.1"
   },
   "peerDependenciesMeta": {
     "@better-auth/mcp": {
@@ -153,9 +153,6 @@
       "optional": true
     },
     "jose": {
-      "optional": true
-    },
-    "mcp-test-lab": {
       "optional": true
     }
   }

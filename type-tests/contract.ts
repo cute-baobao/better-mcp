@@ -1,8 +1,16 @@
 import { z } from 'zod'
-import { defineMcp } from '@redbao/better-mcp'
+import { defineMcp, defineTool } from '@redbao/better-mcp'
 import { mcp } from '../examples/mcp.ts'
 
 const ping = mcp.call('ping')
+const annotated = defineTool({ annotations: { readOnlyHint: true }, execute: () => 1 })
+defineMcp({ name: 'json', http: { responseMode: 'json' }, tools: {
+  annotated, inline: { annotations: { title: 'Read', openWorldHint: false }, execute: () => 1 },
+} })
+// @ts-expect-error annotation hints are booleans
+defineTool({ annotations: { readOnlyHint: 'yes' }, execute: () => 1 })
+// @ts-expect-error invalid inline tool hint
+defineMcp({ name: 'invalid', tools: { t: { annotations: { destructiveHint: 1 }, execute: () => 1 } } })
 const sum = mcp.call('add', { a: 2, b: 3 })
 const d6 = mcp.call('roll')
 const d20 = mcp.call('roll', { sides: 20 })

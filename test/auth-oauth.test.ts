@@ -7,9 +7,13 @@ import { getRequestListener } from '@hono/node-server'
 import { createOAuthExample } from '../examples/auth/oauth.ts'
 import { defineMcp } from '@redbao/better-mcp'
 import { betterAuthOAuth } from '@redbao/better-mcp/better-auth/oauth'
-import { lab } from './lab-client.mjs'
+import { lab } from './lab-client.ts'
 
-async function issueToken(auth, metadata, resource) {
+async function issueToken(
+  auth: ReturnType<typeof createOAuthExample>['auth'],
+  metadata: { issuer: string; authorization_endpoint: string; token_endpoint: string },
+  resource: string,
+) {
   const created = await auth.api.signUpEmail({
     body: { name: 'Reader', email: 'reader@example.test', password: randomBytes(24).toString('hex') },
     asResponse: true,
@@ -53,7 +57,7 @@ async function issueToken(auth, metadata, resource) {
     method: 'POST', redirect: 'error',
     body: new URLSearchParams({
       grant_type: 'authorization_code', client_id: client.client_id, redirect_uri: redirect,
-      code: callback.searchParams.get('code'), code_verifier: verifier, resource,
+      code: callback.searchParams.get('code')!, code_verifier: verifier, resource,
     }),
   })
   assert.equal(exchange.status, 200)
@@ -63,7 +67,7 @@ async function issueToken(auth, metadata, resource) {
   return { bearer: tokens.access_token, user }
 }
 
-function post(url, token) {
+function post(url: string, token?: string) {
   return new Request(url, {
     method: 'POST',
     headers: {
@@ -82,7 +86,9 @@ test('Better Auth OAuth discovery, consent, PKCE, audience binding and Test Lab'
     server.close(resolve)
     server.closeAllConnections()
   }))
-  const baseURL = 'http://127.0.0.1:' + server.address().port
+  const address = server.address()
+  assert.ok(address && typeof address === 'object')
+  const baseURL = 'http://127.0.0.1:' + address.port
   const { app, auth, mcp, resource } = createOAuthExample(baseURL)
   t.after(() => mcp.close())
   server.on('request', getRequestListener(app.fetch))
@@ -90,7 +96,7 @@ test('Better Auth OAuth discovery, consent, PKCE, audience binding and Test Lab'
   const missing = await fetch(post(resource))
   assert.equal(missing.status, 401)
   const location = baseURL + '/.well-known/oauth-protected-resource/mcp'
-  assert.ok(missing.headers.get('www-authenticate').includes('resource_metadata="' + location + '"'))
+  assert.ok(missing.headers.get('www-authenticate')?.includes('resource_metadata="' + location + '"'))
   const protectedResource = await (await fetch(location)).json()
   assert.equal(protectedResource.resource, resource)
   assert.deepEqual(protectedResource.authorization_servers, [baseURL + '/api/auth'])
@@ -104,6 +110,7 @@ test('Better Auth OAuth discovery, consent, PKCE, audience binding and Test Lab'
   const denied = await fetch(post(resource, bearer))
   assert.equal(denied.status, 403)
   const challenge = denied.headers.get('www-authenticate')
+  assert.ok(challenge)
   assert.match(challenge, /insufficient_scope/)
   assert.match(challenge, /notes:read/)
   assert.match(challenge, /notes:write/)
@@ -111,7 +118,7 @@ test('Better Auth OAuth discovery, consent, PKCE, audience binding and Test Lab'
   for (const protocol of ['legacy', 'modern']) {
     const options = { protocol, bearer }
     const list = await lab(resource, ['list', 'tools'], options)
-    assert.deepEqual(list.result.tools.map(t => t.name), ['profile'])
+    assert.deepEqual(list.result.tools.map((t: { name: string }) => t.name), ['profile'])
     const profile = await lab(resource, ['call', 'profile'], options)
     assert.deepEqual(profile.result.structuredContent, { id: user.id, scopes: ['notes:read'] })
     const direct = await lab(resource, ['cases', 'examples/auth/write.json'], options)

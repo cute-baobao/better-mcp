@@ -45,6 +45,8 @@ node examples/local.ts
 npm install @redbao/better-mcp zod@4
 ```
 
+在使用方项目中执行 `npm ci --omit=dev` 部署生产服务。只在运行 CLI 的项目中把 MCP Test Lab 装为开发依赖。0.0.1 还把它声明为可选 peer，npm 可能会保留它及客户端依赖。如果仍在使用 0.0.1，且应用可以省略**所有可选依赖**，可用 `npm ci --omit=dev --omit=optional`。
+
 ### 安装 Agent Skill（可选）
 
 在你的项目根目录运行以下命令，安装 [better-mcp Skill](./.agents/skills/better-mcp/SKILL.md)。它会指导编码 Agent 定义、挂载和测试 MCP 工具。
@@ -102,6 +104,7 @@ import { z } from 'zod'
 
 export const measure = defineTool({
   description: '计算标签长度',
+  annotations: { readOnlyHint: true, openWorldHint: false },
   input: { label: z.string().transform(s => s.length) },
   execute: ({ label }) => label, // number
 })
@@ -135,6 +138,7 @@ await mcp.call('latency')                   // { percentile: 70, ms: 128 }
 await mcp.call('source')                    // 'local'
 ```
 
+- 内联工具和 `defineTool` 均支持 `annotations`，可填写 `title`、`readOnlyHint`、`destructiveHint`、`idempotentHint` 和 `openWorldHint`。`tools/list` 仅返回可见工具的标注。标注只给客户端提供提示，访问控制请使用 `scopes`。
 - 调用方传入原始值，`execute` 收到经过校验、默认值处理和转换后的值。支持异步校验和转换。所有字段都可选或有默认值时，可以省略整个参数对象。
 - Zod 字段表会拒绝未声明的字段。传入已有的 `z.object(...)` 时，保留它原有的字段处理规则。工具发现展示转换前的输入结构。无法生成 JSON Schema 的输入会在注册时报错。
 - 参数校验通过后，每次调用单独创建上下文。把 `context` 放在 `tools` 前面，内联工具就能自动推导自定义字段。如果写在后面，可以用包导出的 `BaseContext` 标注回调参数。
@@ -163,6 +167,41 @@ export const POST = mcp.fetch
 ```
 
 HTTP 使用无状态 Streamable HTTP，只接受 POST，其他方法返回 405。请求携带 `Origin` 时须与请求 URL 同源。本地监听还会检查 Host。默认不启用鉴权。工具发现阶段不会执行 `context`。
+
+### 单次 JSON 响应
+
+默认情况下，旧协议要求 `Accept: application/json, text/event-stream`，并用 SSE 返回结果。若旧版 JSON-RPC 客户端使用 `response.json()`，可在服务端显式启用 JSON 模式。
+
+```ts
+import { defineMcp } from '@redbao/better-mcp'
+
+const mcp = defineMcp({
+  name: 'counter',
+  http: { responseMode: 'json' },
+  tools: { read: () => ({ count: 0 }) },
+})
+
+const response = await mcp.fetch(new Request('http://localhost/mcp', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', accept: 'application/json' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'read' } }),
+}))
+if (!response.ok) throw new Error(`HTTP ${response.status}`)
+if (response.status !== 202) {
+  const message = await response.json()
+  if (message.error) throw new Error(message.error.message)
+  console.log(message.result.structuredContent) // { count: 0 }
+}
+await mcp.close()
+```
+
+旧协议下，该模式也接受未设置 `Accept` 或使用 `*/*` 的 POST 请求。通知可能返回空的 202 响应，此时跳过 JSON 解析。新协议仍校验消息中的协议元数据和对应请求头。JSON 模式会丢弃调用过程中的通知，需要进度更新时请保留默认模式。订阅仍使用 SSE。
+
+### HTTP 内存基准
+
+在仓库中执行 `npm ci` 后运行 `npm run bench:http`。脚本在独立进程中分别运行 1 万次本地调用、原生 SDK 请求、默认 Fetch 请求和 JSON 模式请求。每次读完响应，每 1,000 次回收垃圾后记录 RSS 和堆用量。HTTP 测试使用旧协议 POST，不经过网络。
+
+小内存容器可对照运行 `node --expose-gc --max-old-space-size=48 --max-semi-space-size=2 scripts/bench-http.ts fetch`。这些参数只调整 V8 堆空间，RSS 仍可能超出该数值。缩小堆之前，请用实际并发量和响应大小压测。多个请求复用同一个处理器。仅在可信且无需 HTTP 鉴权的本地场景使用 `call`。
 
 ### 可选鉴权
 
@@ -217,7 +256,7 @@ export default app
 
 请使用项目自己的框架版本。Nuxt 适配器需要可解析的 `h3` 1.15.11+ 或 2.x。Hono 支持中间件通过 `c.req.json()` 缓存请求体。直接读完 `c.req.raw` 后无法恢复请求体。Express 可在 `express.json()` 前后挂载。Koa 负责写回流，客户端中断时可能通过应用的 `error` 事件报告 `ERR_STREAM_PREMATURE_CLOSE`。
 
-stdio 验收只适用于未启用 `auth` 的实例。HTTP 中间件和权限请用 [路由测试](./test/adapters.test.mjs) 或 CLI 的 `--url` 验证。
+stdio 验收只适用于未启用 `auth` 的实例。HTTP 中间件和权限请用 [路由测试](./test/adapters.test.ts) 或 CLI 的 `--url` 验证。
 
 ### 配置 stdio 客户端
 

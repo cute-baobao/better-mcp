@@ -4,11 +4,12 @@ import { fileURLToPath } from 'node:url'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { defineMcp } from '@redbao/better-mcp'
+import { textOf } from './assertions.ts'
 import { mcp } from '../examples/mcp.ts'
 
-const revisions = ['2025-11-25', '2026-07-28']
+const revisions = ['2025-11-25', '2026-07-28'] as const
 
-async function checkTabletop(transport, revision) {
+async function checkTabletop(transport: StreamableHTTPClientTransport | StdioClientTransport, revision: typeof revisions[number]) {
   const client = new Client({ name: 'test', version: '1.0.0' }, {
     versionNegotiation: { mode: revision === '2025-11-25' ? 'legacy' : { pin: revision } },
   })
@@ -18,21 +19,21 @@ async function checkTabletop(transport, revision) {
     assert.deepEqual(client.getServerVersion(), { name: 'tabletop', version: '0.0.1' })
     const { tools } = await client.listTools()
     assert.deepEqual(tools.map(tool => tool.name), ['ping', 'add', 'roll', 'score'])
-    assert.deepEqual(tools[0].inputSchema.properties, {})
-    assert.deepEqual(tools[1].inputSchema.required, ['a', 'b'])
-    assert.match(tools[2].description, /六面/)
-    assert.equal(tools[2].inputSchema.properties.sides.default, 6)
-    assert.deepEqual(tools[3].inputSchema.required, ['player'])
-    const call = (name, args) => client.callTool({ name, arguments: args })
+    assert.deepEqual(tools[0]!.inputSchema.properties, {})
+    assert.deepEqual(tools[1]!.inputSchema.required, ['a', 'b'])
+    assert.match(tools[2]!.description ?? '', /六面/)
+    assert.partialDeepStrictEqual(tools[2]!.inputSchema.properties, { sides: { default: 6 } })
+    assert.deepEqual(tools[3]!.inputSchema.required, ['player'])
+    const call = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args })
     assert.deepEqual((await call('ping')).content, [{ type: 'text', text: 'pong' }])
     assert.deepEqual((await call('add', { a: 2, b: 3 })).content, [{ type: 'text', text: '5' }])
-    assert.match((await call('roll')).content[0].text, /^[1-6]$/)
+    assert.match(textOf(await call('roll')), /^[1-6]$/)
     const score = await call('score', { player: 'Ada' })
     assert.deepEqual(score.structuredContent, { player: 'Ada', points: 0, round: 3 })
-    assert.deepEqual(score.structuredContent, JSON.parse(score.content[0].text))
+    assert.deepEqual(score.structuredContent, JSON.parse(textOf(score)))
     const invalid = await call('add', { a: '2', b: 3 })
     assert.equal(invalid.isError, true)
-    assert.match(invalid.content[0].text, /a: Expected number/)
+    assert.match(textOf(invalid), /a: Expected number/)
     await assert.rejects(call('rollDice'), { code: -32602 })
   } finally {
     await client.close()
@@ -42,6 +43,7 @@ async function checkTabletop(transport, revision) {
 for (const revision of revisions) {
   test(`HTTP client can discover and call tools over loopback (${revision})`, { timeout: 10000 }, async () => {
     if (!mcp.url) await mcp.listen(0)
+    assert.ok(mcp.url)
     assert.match(mcp.url, /^http:\/\/127\.0\.0\.1:\d+\/mcp$/)
     await checkTabletop(new StreamableHTTPClientTransport(new URL(mcp.url)), revision)
   })
@@ -65,6 +67,7 @@ test('listener validates port, guards host, routes only /mcp and closes the sock
   const start = server.listen(0)
   await assert.rejects(server.listen(0), /already listening/)
   await start
+  assert.ok(server.url)
   const url = new URL(server.url)
   assert.equal((await fetch(new URL('/', url))).status, 404)
   assert.equal((await fetch(url)).status, 405)

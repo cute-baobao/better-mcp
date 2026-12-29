@@ -12,15 +12,18 @@ test('the tabletop example supports inference-friendly raw business results', as
   })
   const roll = await mcp.call('roll')
   assert.ok(Number.isInteger(roll) && roll >= 1 && roll <= 6)
+  // @ts-expect-error The public key is roll.
   await assert.rejects(mcp.call('rollDice'), /Unknown MCP tool/)
+  // @ts-expect-error Prototype members are not tools.
   await assert.rejects(mcp.call('constructor'), /Unknown MCP tool/)
+  // @ts-expect-error Both arguments are required.
   await assert.rejects(mcp.call('add', { a: 2 }), z.ZodError)
   await assert.rejects(mcp.call('roll', { sides: 101 }), z.ZodError)
 })
 
 test('short functions receive zero arguments and existing functions accept parsed objects', async () => {
-  const calls = []
-  function getLatency({ percentile }) {
+  const calls: number[] = []
+  function getLatency({ percentile }: { percentile: number }) {
     calls.push(percentile)
     return { percentile }
   }
@@ -33,13 +36,16 @@ test('short functions receive zero arguments and existing functions accept parse
   assert.deepEqual(await server.call('latency'), { percentile: 70 })
   assert.deepEqual(await server.call('second', { percentile: 90 }), { percentile: 90 })
   assert.deepEqual(calls, [70, 90])
+  // @ts-expect-error No arguments allowed.
   await assert.rejects(server.call('count', { extra: true }), z.ZodError)
+  // @ts-expect-error Unknown field.
   await assert.rejects(server.call('latency', { typo: 50 }), z.ZodError)
+  // @ts-expect-error Null is not an input object.
   await assert.rejects(server.call('latency', null), z.ZodError)
 })
 
 test('async refinements and transforms run before context and execution, exactly once', async () => {
-  const trace = []
+  const trace: string[] = []
   const input = z.object({
     word: z.string().transform(async word => {
       trace.push('transform')
@@ -67,7 +73,8 @@ test('async refinements and transforms run before context and execution, exactly
       },
     },
   })
-  assert.deepEqual(await server.call('echo', { word: 'hi', other: 123 }), [{ word: 'HI' }, 'local'])
+  const extra = { word: 'hi', other: 123 }
+  assert.deepEqual(await server.call('echo', extra), [{ word: 'HI' }, 'local'])
   assert.deepEqual(trace, ['transform', 'refine', 'context', 'execute'])
   trace.length = 0
   await assert.rejects(server.call('echo', { word: 'invalid' }), z.ZodError)
@@ -112,18 +119,21 @@ test('invalid JS definitions fail on registration with the offending tool name',
     { input: z.string(), execute() {} },
     { input: { date: z.date() }, execute() {} },
   ]) {
+    // @ts-expect-error Deliberately malformed JS tool definitions.
     assert.throws(() => defineMcp({ name: 'oops', tools: { broken: tool } }), /broken/)
   }
   for (const name of ['', 'two words', 'x'.repeat(129), 'constructor', '__proto__']) {
-    assert.throws(() => defineMcp({ name: 'oops', tools: { [name]: () => 1 } }), /tool name/)
+    assert.throws(() => defineMcp({ name: 'oops', tools: { [name]: (): number => 1 } }), /tool name/)
   }
+  // @ts-expect-error Tools must be keyed by name.
   assert.throws(() => defineMcp({ name: 'oops', tools: [] }), /tools/)
   assert.throws(() => defineMcp({ name: ' ', tools: {} }), /name/)
+  // @ts-expect-error Context must be a function.
   assert.throws(() => defineMcp({ name: 'oops', tools: {}, context: false }), /context/)
 })
 
 test('closing cancels work, releases entry points and is idempotent', async () => {
-  const started = Promise.withResolvers()
+  const started = Promise.withResolvers<void>()
   const server = defineMcp({
     name: 'wait',
     tools: {

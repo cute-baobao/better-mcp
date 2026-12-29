@@ -11,10 +11,10 @@ const cwd = mkdtempSync(join(tmpdir(), 'better-mcp-consumer-'))
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const npm = process.env.npm_execpath
 assert.ok(npm, 'Use npm run test:package')
-const node = (...args) => execFileSync(process.execPath, args, { cwd, encoding: 'utf8' })
-const install = (...packages) => node(npm, 'install', '--prefer-offline', '--no-fund', '--no-audit',
+const node = (...args: string[]) => execFileSync(process.execPath, args, { cwd, encoding: 'utf8' })
+const install = (...packages: string[]) => node(npm, 'install', '--prefer-offline', '--no-fund', '--no-audit',
   '--ignore-scripts', ...packages)
-const cli = (...args) => JSON.parse(node(join('node_modules', manifest.name, manifest.bin['better-mcp']), ...args))
+const cli = (...args: string[]) => JSON.parse(node(join('node_modules', manifest.name, manifest.bin['better-mcp']), ...args))
 
 try {
   const packed = execFileSync(process.execPath, [npm, 'pack', '--json', '--pack-destination', cwd],
@@ -23,10 +23,11 @@ try {
   assert.equal(pkg.name, '@redbao/better-mcp')
   assert.equal(pkg.version, manifest.version)
   assert.equal(pkg.filename, `redbao-better-mcp-${manifest.version}.tgz`)
-  const files = new Set(pkg.files.map(file => file.path))
+  const packedFiles: { path: string }[] = pkg.files
+  const files = new Set(packedFiles.map(file => file.path))
   assert.equal(manifest.type, 'module')
-  assert.ok(!pkg.files.some(file => /\.(cjs|cts)$/.test(file.path)))
-  for (const [key, entry] of Object.entries(manifest.exports)) {
+  assert.ok(!packedFiles.some(file => /\.(cjs|cts)$/.test(file.path)))
+  for (const [key, entry] of Object.entries<{ types: string; default: string; require?: string }>(manifest.exports)) {
     if (key === './package.json') continue
     assert.equal(entry.require, undefined)
     for (const path of [entry.types, entry.default]) assert.ok(files.has(path.slice(2)), path)
@@ -53,8 +54,9 @@ try {
     import { authJs } from '@redbao/better-mcp/auth-js'
     const server = defineMcp({
       name: 'protected',
+      http: { responseMode: 'json' },
       auth: apiKey(key => key ? { user: { id: 1 } } : null),
-      tools: { profile: { execute: (_, ctx) => ctx.user.id.toFixed() } },
+      tools: { profile: { annotations: { readOnlyHint: true }, execute: (_, ctx) => ctx.user.id.toFixed() } },
     })
     toHonoHandler(server)
     // @ts-expect-error authentication requires HTTP
@@ -82,7 +84,13 @@ try {
   assert.equal(JSON.parse(node(npm, 'exec', '--offline', '--no', '--', manifest.name, '--version')).result.version, manifest.version)
   assert.equal(cli('--version').result.version, manifest.version)
   assert.throws(() => cli('inspect'), error =>
-    error.status === 2 && JSON.parse(error.stdout).error.message.includes('mcp-test-lab'))
+    error instanceof Error && 'status' in error && error.status === 2 &&
+    'stdout' in error && JSON.parse(String(error.stdout)).error.message.includes('mcp-test-lab'))
+  install('--save-dev', 'mcp-test-lab@' + manifest.devDependencies['mcp-test-lab'])
+  node(npm, 'ci', '--omit=dev', '--prefer-offline', '--no-fund', '--no-audit', '--ignore-scripts')
+  for (const name of ['mcp-test-lab', '@modelcontextprotocol/client']) {
+    assert.equal(existsSync(join(cwd, 'node_modules', name)), false, name + ' in production')
+  }
   install('--save-dev', ...Object.keys(manifest.peerDependencies).map(name => name + '@' + manifest.devDependencies[name]))
   node('--input-type=module', '--eval', `
     import assert from 'node:assert/strict'

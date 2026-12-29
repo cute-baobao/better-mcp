@@ -38,9 +38,20 @@ type ObjectSchema<S> =
 
 type Parsed<S> = S extends Schema ? z.output<ObjectSchema<S>> : Record<string, never>
 
+/** Discovery hints. Kept structural so consumers do not need Node's global types. */
+export type ToolAnnotations = {
+  title?: string
+  readOnlyHint?: boolean
+  destructiveHint?: boolean
+  idempotentHint?: boolean
+  openWorldHint?: boolean
+}
+
 type ToolSpec<S, C, Scopes = readonly string[]> = {
   name?: never
   description?: string
+  /** Client-facing hints only. Access control is enforced separately by scopes. */
+  annotations?: ToolAnnotations
   /** All declared scopes must be granted for discovery and execution. */
   scopes?: Scopes
   input?: S & Schema
@@ -65,6 +76,11 @@ type Result<T> =
 export type McpHttpHandler = {
   /** A detached Fetch API handler. Mount it on your own MCP route. */
   fetch(request: Request): Promise<Response>
+}
+
+export type HttpOptions = {
+  /** Use JSON for single results and accept simple JSON clients on the legacy path. */
+  responseMode?: 'auto' | 'json'
 }
 
 export type HttpServer = McpHttpHandler & {
@@ -99,6 +115,7 @@ export function defineMcp<
 >(config: {
   name: string
   version?: string
+  http?: HttpOptions
   /** HTTP authentication runs before protocol negotiation, discovery and calls. */
   auth?: AuthPlugin<User>
   /** Put context before tools so TypeScript can infer its return fields in execute. */

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { createServer } from 'node:http'
-import { test } from 'node:test'
+import { createServer, type RequestListener } from 'node:http'
+import { test, type TestContext } from 'node:test'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { getRequestListener } from '@hono/node-server'
 import { Hono } from 'hono'
@@ -11,7 +11,7 @@ import Fastify from 'fastify'
 import Koa from 'koa'
 import { createApp, toNodeListener } from 'h3'
 import { z } from 'zod'
-import { defineMcp } from '@redbao/better-mcp'
+import { defineMcp, type McpHttpHandler } from '@redbao/better-mcp'
 import { bearer } from '@redbao/better-mcp/auth'
 import { toExpressHandler } from '@redbao/better-mcp/express'
 import { toFastifyHandler } from '@redbao/better-mcp/fastify'
@@ -22,11 +22,11 @@ import { toNodeHandler } from '@redbao/better-mcp/node'
 import { toNuxtHandler } from '@redbao/better-mcp/nuxt'
 import app from '../examples/hono.ts'
 import { mcp as tabletop } from '../examples/mcp.ts'
-import { lab } from './lab-client.mjs'
+import { lab } from './lab-client.ts'
 
 const path = '/api/tools'
 
-async function serve(t, handler) {
+async function serve(t: TestContext, handler: RequestListener) {
   const server = createServer(handler)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -34,12 +34,16 @@ async function serve(t, handler) {
     server.close(resolve)
     server.closeAllConnections()
   }))
-  return new URL(`http://127.0.0.1:${server.address().port}${path}?app=test`)
+  const address = server.address()
+  assert.ok(address && typeof address === 'object')
+  return new URL(`http://127.0.0.1:${address.port}${path}?app=test`)
 }
 
-function hono(App, parseBody) {
+type Mount = (t: TestContext, mcp: McpHttpHandler) => Promise<URL>
+function hono(App: typeof Hono | typeof Hono4, parseBody: boolean): Mount {
   return (t, mcp) => {
-    const app = new App()
+    // Hono 4 and 5 overload these methods differently. Both accept the same middleware here.
+    const app = new App() as Hono
     if (parseBody) {
       app.use(path, async (c, next) => {
         if (c.req.method === 'POST') await c.req.json()
@@ -94,14 +98,14 @@ const mounts = {
   'node:http'(t, mcp) {
     return serve(t, toNodeHandler(mcp))
   },
-}
+} satisfies Record<string, Mount>
 
-function sample(t) {
+function sample(t: TestContext) {
   const mcp = defineMcp({
     name: 'adapter-test',
     context: ({ request }) => ({
-      user: request.headers.get('x-test-user'),
-      url: request.url,
+      user: request!.headers.get('x-test-user'),
+      url: request!.url,
     }),
     tools: {
       add: {
@@ -114,19 +118,19 @@ function sample(t) {
   return mcp
 }
 
-async function checkClient(endpoint, mode, customFetch) {
+async function checkClient(endpoint: URL, mode: 'legacy' | { pin: '2026-07-28' }, customFetch?: typeof fetch) {
   const client = new Client({ name: 'adapter-client', version: '1' }, {
     versionNegotiation: { mode },
   })
   const transport = new StreamableHTTPClientTransport(endpoint, {
     requestInit: { headers: { 'x-test-user': 'Ada', origin: endpoint.origin } },
-    fetch: customFetch,
+    ...(customFetch && { fetch: customFetch }),
   })
   try {
     await client.connect(transport)
     const { tools } = await client.listTools()
-    assert.equal(tools[0].name, 'add')
-    assert.deepEqual(tools[0].inputSchema.required, ['a'])
+    assert.equal(tools[0]!.name, 'add')
+    assert.deepEqual(tools[0]!.inputSchema.required, ['a'])
     const result = await client.callTool({ name: 'add', arguments: { a: 2 } })
     assert.deepEqual(result.structuredContent, { sum: 5, user: 'Ada', url: endpoint.href })
     const error = await client.callTool({ name: 'add', arguments: { a: 'bad' } })
@@ -163,21 +167,21 @@ test('frameworks preserve auth headers, challenges and protected responses', asy
   for (const [name, mount] of Object.entries(targets)) {
     await t.test(name, async t => {
       const url = await mount(t, mcp)
-      const call = id => {
+      const call = (id?: string) => {
         const init = callRequest('profile')
-        if (id) init.headers.authorization = 'Bearer ' + id
+        if (id) init.headers.set('authorization', 'Bearer ' + id)
         const request = new Request(url, init)
         return name === 'Next.js' ? toNextJsHandler(mcp).POST(request) : fetch(request)
       }
       const missing = await call()
       assert.equal(missing.status, 401)
-      assert.match(missing.headers.get('www-authenticate'), /^Bearer/)
+      assert.match(missing.headers.get('www-authenticate') ?? '', /^Bearer/)
       const denied = await call('reader')
       assert.equal(denied.status, 403)
-      assert.match(denied.headers.get('www-authenticate'), /insufficient_scope/)
+      assert.match(denied.headers.get('www-authenticate') ?? '', /insufficient_scope/)
       const allowed = await call('editor')
       assert.equal(allowed.status, 200)
-      assert.match(allowed.headers.get('cache-control'), /no-store/)
+      assert.match(allowed.headers.get('cache-control') ?? '', /no-store/)
       assert.match(await allowed.text(), /"structuredContent":\{"id":"editor"\}/)
     })
   }
@@ -186,7 +190,7 @@ test('frameworks preserve auth headers, challenges and protected responses', asy
 test('Next.js App Router exports detached handlers', async t => {
   const { POST, GET, DELETE } = toNextJsHandler(sample(t))
   const url = new URL('https://example.test/api/tools?app=test')
-  const request = (url, init) => POST(new Request(url, init))
+  const request: typeof fetch = (url, init) => POST(new Request(url, init))
   await checkClient(url, 'legacy', request)
   await checkClient(url, { pin: '2026-07-28' }, request)
   assert.equal((await GET(new Request(url))).status, 405)
@@ -197,11 +201,11 @@ test('Hono keeps routing and authentication in the host application', async () =
   const app = new Hono()
   let requests = 0
   app.get('/other', c => c.text('unrelated'))
-  app.use(path, (c, next) => c.req.header('Authorization') ? next() : c.text('denied', 401))
+  app.use(path, async (c, next) => c.req.header('Authorization') ? next() : c.text('denied', 401))
   app.all(path, toHonoHandler({
     async fetch(request) {
       requests++
-      return new Response(request.headers.get('authorization'))
+      return new Response(request!.headers.get('authorization'))
     },
   }))
   assert.equal(await (await app.request('/other')).text(), 'unrelated')
@@ -228,7 +232,7 @@ test('the Node bridge preserves the SDK body limit', async t => {
   init.body += ' '.repeat(4 * 1024 * 1024)
   const response = await fetch(endpoint, init)
   assert.equal(response.status, 413)
-  await response.body.cancel()
+  await response.body!.cancel()
 })
 
 test('MCP Test Lab replays the same cases against the Hono example over HTTP', async t => {
@@ -241,22 +245,22 @@ test('MCP Test Lab replays the same cases against the Hono example over HTTP', a
   }
 })
 
-function callRequest(name, signal) {
+function callRequest(name: string, signal?: AbortSignal) {
   return {
     method: 'POST',
-    headers: {
+    headers: new Headers({
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
-    },
+    }),
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name } }),
-    signal,
+    ...(signal && { signal }),
   }
 }
 
-for (const name of ['Hono 5 with cached JSON', 'Express', 'Fastify', 'Koa', 'Nuxt via H3', 'node:http']) {
+for (const name of ['Hono 5 with cached JSON', 'Express', 'Fastify', 'Koa', 'Nuxt via H3', 'node:http'] as const) {
   test(`${name} cancels a pending tool when the connection closes`, { timeout: 3000 }, async t => {
-    const started = Promise.withResolvers()
-    const stopped = Promise.withResolvers()
+    const started = Promise.withResolvers<void>()
+    const stopped = Promise.withResolvers<boolean>()
     const mcp = defineMcp({
       name: 'cancellation',
       tools: {

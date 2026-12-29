@@ -1,18 +1,20 @@
-import { createMcpHandler, McpServer, requireScopes, type McpServerFactory, type Tool } from '@modelcontextprotocol/server'
+import { McpServer, requireScopes, type McpServerFactory, type Tool } from '@modelcontextprotocol/server'
 import { protect, scopesOf } from './access.js'
-import type { AuthPlugin, BaseContext } from './index.js'
+import type { AuthPlugin, BaseContext, HttpOptions } from './index.js'
+import { createHttpHandler } from './transport.js'
 import { encodeResult } from './result.js'
 import { compileTools, type ContextFactory } from './tools.js'
 
 type Configuration = {
   name: string
   version?: string
+  http?: HttpOptions
   tools: unknown
   auth?: AuthPlugin<object>
   context?(ctx: BaseContext): ReturnType<ContextFactory>
 }
 
-export function createServer({ name, version = '0.0.1', tools, context, auth }: Configuration) {
+export function createServer({ name, version = '0.0.1', tools, context, auth, http }: Configuration) {
   if (typeof name !== 'string' || !name.trim()) throw new TypeError('A server name is required')
   if (typeof version !== 'string' || !version.trim()) throw new TypeError('Invalid server version')
   if (context !== undefined && typeof context !== 'function') throw new TypeError('Invalid context factory')
@@ -40,7 +42,7 @@ export function createServer({ name, version = '0.0.1', tools, context, auth }: 
       visible?.push(tool.definitionForList)
       server.registerTool(tool.name, {
         inputSchema: tool.wireSchema,
-        ...(tool.description !== undefined && { description: tool.description }),
+        ...tool.metadata,
       }, async (input, { mcpReq }) => {
         const signals = [shutdown.signal, mcpReq.signal]
         if (request) signals.push(request.signal)
@@ -59,7 +61,7 @@ export function createServer({ name, version = '0.0.1', tools, context, auth }: 
     return server
   }
 
-  const handler = createMcpHandler(factory)
+  const handler = createHttpHandler(factory, http)
   const dispatch = auth === undefined ? handler.fetch : protect(auth, handler)
   async function fetch(request: Request) {
     if (shutdown.signal.aborted) return new Response(null, { status: 503 })

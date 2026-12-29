@@ -4,19 +4,19 @@ import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { SignJWT } from 'jose'
 import { z } from 'zod'
-import { defineMcp, defineTool } from '@redbao/better-mcp'
+import { defineMcp, defineTool, type McpHttpHandler, type ToolAnnotations } from '@redbao/better-mcp'
 import { apiKey, bearer, defineAuth } from '@redbao/better-mcp/auth'
 import { jwt } from '@redbao/better-mcp/auth/jwt'
 import { authJs } from '@redbao/better-mcp/auth-js'
 import { betterAuthOAuth } from '@redbao/better-mcp/better-auth/oauth'
 import { clerk } from '@redbao/better-mcp/clerk'
-import { lab } from './lab-client.mjs'
+import { lab } from './lab-client.ts'
 
 const resource = 'https://example.test/mcp'
 const metadata = 'https://example.test/.well-known/oauth-protected-resource/mcp'
-const token = value => ({ authorization: 'Bearer ' + value })
+const token = (value: string) => ({ authorization: 'Bearer ' + value })
 
-function post(mcp, headers = {}, name, args = {}, url = resource) {
+function post(mcp: McpHttpHandler, headers: Record<string, string> = {}, name?: string, args = {}, url = resource) {
   return mcp.fetch(new Request(url, {
     method: 'POST',
     headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json', ...headers },
@@ -27,9 +27,9 @@ function post(mcp, headers = {}, name, args = {}, url = resource) {
   }))
 }
 
-async function result(response) {
+async function result(response: Response) {
   assert.equal(response.status, 200)
-  assert.match(response.headers.get('cache-control'), /no-store/)
+  assert.match(response.headers.get('cache-control') ?? '', /no-store/)
   const text = await response.text()
   const event = text.split('\n').find(line => line.startsWith('data: '))
   const message = JSON.parse(event?.slice(6) ?? text)
@@ -39,24 +39,34 @@ async function result(response) {
 
 test('auth configuration and malformed scope declarations fail at registration', () => {
   const auth = defineAuth(() => null)
-  const scoped = scopes => ({ read: defineTool({ scopes, execute: () => 1 }) })
+  const scoped = (scopes: string[]) => ({ read: defineTool({ scopes, execute: () => 1 }) })
+  // @ts-expect-error Scopes require authentication.
   assert.throws(() => defineMcp({ name: 'private', tools: scoped(['read']) }), /no auth/)
+  // @ts-expect-error An auth plugin must implement authorize.
   assert.throws(() => defineMcp({ name: 'test', auth: {}, tools: {} }), /Invalid auth/)
   for (const scopes of ['not-an-array', [''], ['a b'], ['a"b'], ['a\nb'], [true], [null]]) {
+    // @ts-expect-error A JS tool can supply non-string scopes.
     assert.throws(() => defineMcp({ name: 'test', auth, tools: scoped(scopes) }), /scope/)
+    // @ts-expect-error Provider scopes must be strings too.
     assert.throws(() => defineAuth(() => null, { requiredScopes: scopes }), /scope/)
+  }
+  const provider = {
+    options: {},
+    get $context(): never { return assert.fail('Invalid resource URLs must fail before provider access') },
   }
   for (const url of ['relative', 'http://example.test/mcp', 'https://example.test/#fragment', 'https://user@example.test/']) {
     assert.throws(() => defineAuth(() => null, { resourceMetadataUrl: url }), TypeError)
-    assert.throws(() => betterAuthOAuth({}, { resource: url }), TypeError)
+    assert.throws(() => betterAuthOAuth(provider, { resource: url }), TypeError)
   }
-  assert.throws(() => betterAuthOAuth({}, { resource: resource + '?id=abc' }), /query/)
+  assert.throws(() => betterAuthOAuth(provider, { resource: resource + '?id=abc' }), /query/)
   assert.throws(() => apiKey(() => null, { header: 'X My Key' }), /header/)
-  assert.throws(() => clerk({}, { authorizedParties: [] }), /origins/)
+  // @ts-expect-error An empty authorized party list is invalid.
+  assert.throws(() => clerk({ authenticateRequest: async () => assert.fail() }, { authorizedParties: [] }), /origins/)
 })
 
 test('provider errors, invalid identities and missing credentials fail closed before discovery', async t => {
   let checks = 0
+  // @ts-expect-error Exercise malformed identities returned by an untyped provider.
   const auth = defineAuth(request => {
     checks++
     const scenario = request.headers.get('x-scenario')
@@ -73,14 +83,16 @@ test('provider errors, invalid identities and missing credentials fail closed be
   t.after(() => mcp.close())
   assert.equal((await post(mcp, { origin: 'https://elsewhere.test' })).status, 403)
   assert.equal((await mcp.fetch(new Request(resource))).status, 405)
+  // @ts-expect-error Authenticated servers cannot use stdio.
   await assert.rejects(mcp.stdio(), /HTTP/)
+  // @ts-expect-error Authenticated servers cannot be called locally.
   await assert.rejects(mcp.call('read'), /HTTP/)
   assert.equal(checks, 0)
   for (const scenario of ['missing', 'invalid', 'expired', 'bad-time', 'no-grants']) {
     const response = await post(mcp, { 'x-scenario': scenario })
     assert.equal(response.status, scenario === 'no-grants' ? 403 : 401)
-    assert.ok(response.headers.get('www-authenticate').includes(metadata))
-    assert.match(response.headers.get('cache-control'), /no-store/)
+    assert.ok(response.headers.get('www-authenticate')?.includes(metadata))
+    assert.match(response.headers.get('cache-control') ?? '', /no-store/)
   }
   for (const scenario of ['throw', 'bad-scope']) {
     const failure = await post(mcp, { 'x-scenario': scenario })
@@ -90,8 +102,28 @@ test('provider errors, invalid identities and missing credentials fail closed be
   assert.deepEqual((await result(await post(mcp, { 'x-scenario': 'ok' }))).tools, [])
 })
 
+for (const responseMode of ['auto', 'json'] as const) {
+  test(`scoped discovery exposes only authorized annotations (${responseMode})`, async t => {
+    const mcp = defineMcp({
+      name: 'annotated', http: { responseMode },
+      auth: bearer(value => ({ user: { id: value }, scopes: [value] })),
+      tools: {
+        read: defineTool({ annotations: { readOnlyHint: true }, execute: () => 1 }),
+        write: { scopes: ['write'], annotations: { title: 'Private' }, execute: () => 2 },
+      },
+    })
+    t.after(() => mcp.close())
+    const headers = { ...token('read'), ...(responseMode === 'json' && { accept: 'application/json' }) }
+    const { tools } = await result(await post(mcp, headers))
+    assert.deepEqual(tools.map((t: { name: string; annotations: ToolAnnotations }) => [t.name, t.annotations]), [['read', { readOnlyHint: true }]])
+    assert.equal((await post(mcp, headers, 'write')).status, 403)
+    const all = await result(await post(mcp, token('write')))
+    assert.deepEqual(all.tools.find((t: { name: string }) => t.name === 'write').annotations, { title: 'Private' })
+  })
+}
+
 test('scopes filter tools and reject direct calls before input transforms, context and execution', async t => {
-  const effects = []
+  const effects: string[] = []
   const auth = bearer(value => ({ user: { id: value }, scopes: ['base', value] }), {
     requiredScopes: ['base'], resourceMetadataUrl: metadata,
   })
@@ -113,6 +145,7 @@ test('scopes filter tools and reject direct calls before input transforms, conte
     const rejected = await post(mcp, token('read'), 'rename', args)
     assert.equal(rejected.status, 403)
     const challenge = rejected.headers.get('www-authenticate')
+    assert.ok(challenge)
     assert.ok(challenge.includes(metadata))
     assert.match(challenge, /scope="write base"/)
   }
@@ -123,7 +156,7 @@ test('scopes filter tools and reject direct calls before input transforms, conte
 })
 
 test('concurrent bearer identities are isolated and cannot be overwritten by context', async t => {
-  const verified = []
+  const verified: string[] = []
   const auth = bearer(async id => {
     verified.push(id)
     await setImmediate()
@@ -191,7 +224,8 @@ test('Test Lab uses a custom API key header and never grants a missing scope', a
 test('JWT access tokens require a valid signature, subject, expiry, type, issuer, audience and scopes', async t => {
   const key = randomBytes(64)
   const issuer = 'https://issuer.example.test'
-  const options = { key, issuer, audience: resource, algorithms: ['HS256'], requiredScopes: ['read'] }
+  const options = { key, issuer, audience: resource, algorithms: ['HS256'] as const, requiredScopes: ['read'] }
+  // @ts-expect-error The algorithm allowlist cannot be empty.
   assert.throws(() => jwt({ ...options, algorithms: [] }), /JWT/)
   assert.throws(() => jwt({ ...options, algorithms: ['none'] }), /JWT/)
   const mcp = defineMcp({
@@ -200,7 +234,7 @@ test('JWT access tokens require a valid signature, subject, expiry, type, issuer
   })
   t.after(() => mcp.close())
   const now = Math.floor(Date.now() / 1000)
-  const sign = (overrides, header, secret = key) => new SignJWT({
+  const sign = (overrides: Record<string, unknown> = {}, header = {}, secret = key) => new SignJWT({
     sub: 'ada', iss: issuer, aud: resource, exp: now + 300, scope: 'read edit', ...overrides,
   }).setProtectedHeader({ alg: 'HS256', typ: 'at+jwt', ...header }).sign(secret)
   for (const invalid of [
@@ -218,9 +252,9 @@ test('JWT access tokens require a valid signature, subject, expiry, type, issuer
 })
 
 test('session adapters only map verified Auth.js users and Clerk user sessions', async t => {
-  let session = null
-  const auth = authJs(() => session, { scopes: value => [value.user.role] })
-  const tools = { profile: { scopes: ['reader'], execute: (_, ctx) => ctx.user } }
+  let session: { user?: { id: string; role: string }; expires: string } | null = null
+  const auth = authJs(() => session, { scopes: value => [value.user!.role] })
+  const tools = { profile: { scopes: ['reader'], execute: (_: unknown, ctx: { user: object }) => ctx.user } }
   const app = defineMcp({ name: 'auth-js', auth, tools })
   t.after(() => app.close())
   const user = { id: 'reader', role: 'reader' }
@@ -231,20 +265,27 @@ test('session adapters only map verified Auth.js users and Clerk user sessions',
   session = { user, expires }
   assert.deepEqual((await result(await post(app, {}, 'profile'))).structuredContent, user)
 
-  const authorizedParties = ['https://example.test']
+  const authorizedParties = ['https://example.test'] as const
+  type Session = { isAuthenticated: true; tokenType: 'session_token'; userId: string }
+  let clerkSession: Session | { isAuthenticated: false } | null = null
   const client = {
-    async authenticateRequest(request, options) {
+    async authenticateRequest(request: Request, options: unknown) {
       assert.deepEqual(options, { authorizedParties, acceptsToken: 'session_token' })
       assert.equal(request.url, resource)
-      return { isAuthenticated: !!session, toAuth: () => session }
+      return { isAuthenticated: !!clerkSession, toAuth: () => clerkSession }
     },
   }
   const bridge = clerk(client, { authorizedParties, scopes: s => [s.userId] })
   const other = defineMcp({ name: 'clerk', auth: bridge, tools })
   t.after(() => other.close())
-  for (session of [null, { isAuthenticated: false }, { isAuthenticated: true, tokenType: 'api_key', userId: 'reader' }]) {
+  const invalidSessions: (Session | { isAuthenticated: false } | null)[] = [
+    null, { isAuthenticated: false },
+    // @ts-expect-error A misconfigured provider can return an API key at runtime.
+    { isAuthenticated: true, tokenType: 'api_key', userId: 'reader' },
+  ]
+  for (clerkSession of invalidSessions) {
     assert.equal((await post(other)).status, 401)
   }
-  session = { isAuthenticated: true, tokenType: 'session_token', userId: 'reader' }
+  clerkSession = { isAuthenticated: true, tokenType: 'session_token', userId: 'reader' }
   assert.deepEqual((await result(await post(other, {}, 'profile'))).structuredContent, { id: 'reader' })
 })

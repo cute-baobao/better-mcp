@@ -3,28 +3,28 @@ import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { defineMcp } from '@redbao/better-mcp'
 import { bearer } from '@redbao/better-mcp/auth'
 
 const cli = resolve(import.meta.dirname, '../dist/cli/index.js')
 const entry = resolve(import.meta.dirname, '../examples/mcp.ts')
 
-async function fixture(t) {
+async function fixture(t: TestContext) {
   // Keep the fixture in this package scope for ESM self-references and Zod resolution.
   const dir = await mkdtemp(join(import.meta.dirname, 'agent project-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   return dir
 }
 
-async function run(cwd, args, code = 0, stdin = '', credentials = {}) {
-  const { status, stdout, stderr } = await new Promise(resolve => {
+async function run(cwd: string, args: string[], code = 0, stdin = '', credentials: Record<string, string> = {}) {
+  const { status, stdout, stderr } = await new Promise<{ status: number | string | undefined; stdout: string; stderr: string }>(resolve => {
     const proc = execFile(process.execPath, [cli, ...args], {
       cwd, timeout: 10000, env: {
         ...process.env, TMPDIR: cwd, MCP_LAB_BEARER: '', MCP_LAB_HEADERS: '', ...credentials,
       },
     }, (error, stdout, stderr) => resolve({ status: error?.code ?? 0, stdout, stderr }))
-    proc.stdin.end(stdin)
+    proc.stdin!.end(stdin)
   })
   for (const value of Object.values(credentials)) {
     assert.ok(!(stderr + stdout).includes(value), 'CLI output exposed credentials')
@@ -51,7 +51,7 @@ test('init preserves existing guidance and creates a working MCP Test Lab projec
   const report = await run(dir, ['cases'])
   assert.equal(report.result.passed, 4)
   assert.equal(report.result.failed, 0)
-  assert.deepEqual(report.result.cases.map(c => c.kind), ['success', 'success', 'tool_error', 'rpc_error'])
+  assert.deepEqual(report.result.cases.map((c: { kind: string }) => c.kind), ['success', 'success', 'tool_error', 'rpc_error'])
 })
 
 test('init refuses conflicts and symlinked instructions without changing user files', async t => {
@@ -73,7 +73,7 @@ test('inspect, list and call go through the stdio client with validated JSON', a
   assert.equal(result.transport, 'stdio')
   assert.equal(result.protocol, '2025-11-25')
   const list = await run(dir, ['list', 'tools', ...args, '--json'])
-  assert.deepEqual(list.result.tools.map(tool => tool.name), ['ping', 'add', 'roll', 'score'])
+  assert.deepEqual(list.result.tools.map((tool: { name: string }) => tool.name), ['ping', 'add', 'roll', 'score'])
   assert.deepEqual(list.result.tools[1].inputSchema.required, ['a', 'b'])
   const call = await run(dir, [...args, 'call', 'score', '--args', '-'], 0, '{"player":"Ada"}')
   assert.deepEqual(call.result.structuredContent, { player: 'Ada', round: 3, points: 0 })
@@ -90,8 +90,8 @@ test('snapshots ignore tool order and report added, removed and changed tools', 
   await writeFile(file, JSON.stringify(baseline))
   const same = await run(dir, [...args, 'diff', file])
   assert.deepEqual(same.result, { added: [], removed: [], changed: [] })
-  tools.find(tool => tool.name === 'add').inputSchema.properties.a.type = 'string'
-  tools.find(tool => tool.name === 'ping').name = 'oldPing'
+  tools.find((tool: { name: string }) => tool.name === 'add').inputSchema.properties.a.type = 'string'
+  tools.find((tool: { name: string }) => tool.name === 'ping').name = 'oldPing'
   await writeFile(file, JSON.stringify(baseline))
   const changed = await run(dir, [...args, 'diff', file], 1)
   assert.equal(changed.kind, 'tools_changed')
@@ -163,13 +163,14 @@ test('HTTP CLI uses Test Lab with the current identity for discovery, calls, cas
   })
   t.after(() => mcp.close())
   await mcp.listen(0)
+  assert.ok(mcp.url)
   const url = ['--url', mcp.url]
   const missing = await run(dir, [...url, 'inspect'], 2)
   assert.equal(missing.kind, 'auth_error')
   assert.equal(missing.error.http, 401)
-  const check = (args, code = 0) => run(dir, [...url, ...args], code, '', credentials)
+  const check = (args: string[], code = 0) => run(dir, [...url, ...args], code, '', credentials)
   const before = await check(['snapshot'])
-  assert.deepEqual(before.result.tools.map(t => t.name), ['profile'])
+  assert.deepEqual(before.result.tools.map((t: { name: string }) => t.name), ['profile'])
   await writeFile(join(dir, 'snapshot.json'), JSON.stringify(before))
   assert.deepEqual((await check(['call', 'profile'])).result.structuredContent, { id: 'reader' })
   await writeFile(join(dir, 'mcp-cases.json'), JSON.stringify([{

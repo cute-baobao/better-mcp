@@ -2,16 +2,17 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { test } from 'node:test'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { betterAuth as createAuth } from 'better-auth'
+import { betterAuth as createAuth, type BetterAuthOptions } from 'better-auth'
 import { defineMcp } from '@redbao/better-mcp'
 import { betterAuth } from '@redbao/better-mcp/better-auth'
 import { Hono } from 'hono'
 import { toHonoHandler } from '@redbao/better-mcp/hono'
 import { createExample } from '../examples/auth/mcp.ts'
-import { lab } from './lab-client.mjs'
+import { lab } from './lab-client.ts'
 
-async function signUp(auth, name, expectBearer = true) {
-  const response = await auth.api.signUpEmail({
+type SignUp = Pick<ReturnType<typeof createExample>['auth']['api'], 'signUpEmail'>
+async function signUp({ api }: { api: SignUp }, name: string, expectBearer = true) {
+  const response = await api.signUpEmail({
     body: { name, email: name + '@example.test', password: randomBytes(24).toString('hex') },
     asResponse: true,
   })
@@ -32,7 +33,8 @@ for (const protocol of ['legacy', 'modern']) {
     const reader = await signUp(auth, 'Reader')
     const editor = await signUp(auth, 'Editor')
     editors.add(editor.user.id)
-    const inspect = bearer => lab(mcp.url, ['inspect'], { protocol, bearer })
+    assert.ok(reader.bearer && editor.bearer)
+    const inspect = (bearer: string) => lab(mcp.url, ['inspect'], { protocol, bearer })
     const missing = await inspect('')
     assert.equal(missing.kind, 'auth_error')
     assert.equal(missing.error.http, 401)
@@ -40,8 +42,8 @@ for (const protocol of ['legacy', 'modern']) {
     assert.equal(invalid.error.http, 401)
 
     const [read, write] = await Promise.all([inspect(reader.bearer), inspect(editor.bearer)])
-    assert.deepEqual(read.result.tools.map(tool => tool.name), ['profile'])
-    assert.deepEqual(write.result.tools.map(tool => tool.name), ['profile', 'rename'])
+    assert.deepEqual(read.result.tools.map((tool: { name: string }) => tool.name), ['profile'])
+    assert.deepEqual(write.result.tools.map((tool: { name: string }) => tool.name), ['profile', 'rename'])
     assert.deepEqual(read.result.tools[0], write.result.tools[0])
     const denied = await lab(mcp.url, ['cases', 'examples/auth/write.json'], { protocol, bearer: reader.bearer })
     assert.equal(denied.code, 1)
@@ -56,7 +58,7 @@ for (const protocol of ['legacy', 'modern']) {
     assert.deepEqual(changes, ['Draft'])
 
     editors.delete(editor.user.id)
-    assert.deepEqual((await inspect(editor.bearer)).result.tools.map(tool => tool.name), ['profile'])
+    assert.deepEqual((await inspect(editor.bearer)).result.tools.map((tool: { name: string }) => tool.name), ['profile'])
     await auth.api.signOut({ headers: new Headers({ cookie: editor.cookie }) })
     assert.equal((await inspect(editor.bearer)).error.http, 401)
   })
@@ -68,7 +70,7 @@ test('Hono accepts valid cookies and rejects revoked sessions even with a signed
   const ada = await signUp(auth, 'Ada')
   const app = new Hono().all('/mcp', toHonoHandler(mcp))
   const url = new URL('http://localhost:3000/mcp')
-  const call = async headers => {
+  const call = async (headers: HeadersInit) => {
     const client = new Client({ name: 'session-test', version: '1' })
     let status
     try {
@@ -89,14 +91,16 @@ test('Hono accepts valid cookies and rejects revoked sessions even with a signed
     }
   }
   const cookie = { cookie: ada.cookie }
-  assert.equal((await call(cookie)).name, 'Ada')
+  const profile = await call(cookie)
+  assert.ok(profile && typeof profile === 'object' && 'name' in profile)
+  assert.equal(profile.name, 'Ada')
   assert.equal(await call({ ...cookie, authorization: 'Bearer invalid' }), 401)
   await auth.api.signOut({ headers: new Headers(cookie) })
   assert.equal(await call(cookie), 401)
 })
 
 test('Better Auth accepts a verified stateless cookie without a database or bearer plugin', async t => {
-  const settings = {
+  const settings: BetterAuthOptions = {
     baseURL: 'http://localhost:3000', secret: randomBytes(32).toString('hex'),
     emailAndPassword: { enabled: true }, telemetry: { enabled: false },
   }
@@ -108,7 +112,7 @@ test('Better Auth accepts a verified stateless cookie without a database or bear
     tools: { profile: { execute: (_, ctx) => ({ name: ctx.user.name }) } },
   })
   t.after(() => mcp.close())
-  const call = cookie => mcp.fetch(new Request('http://localhost:3000/mcp', {
+  const call = (cookie: string) => mcp.fetch(new Request('http://localhost:3000/mcp', {
     method: 'POST', headers: { cookie, accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'profile' } }),
   }))
@@ -127,7 +131,9 @@ test('Test Lab rejects an expired Better Auth session token', async t => {
   t.after(() => mcp.close())
   await mcp.listen(0)
   const expired = await signUp(auth, 'Expired')
+  assert.ok(expired.bearer)
   const session = db.session.find(session => session.userId === expired.user.id)
+  assert.ok(session)
   session.expiresAt = new Date(Date.now() - 60000)
   const result = await lab(mcp.url, ['inspect'], { bearer: expired.bearer })
   assert.equal(result.kind, 'auth_error')

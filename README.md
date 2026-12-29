@@ -45,6 +45,8 @@ Install [`@redbao/better-mcp`](https://www.npmjs.com/package/@redbao/better-mcp)
 npm install @redbao/better-mcp zod@4
 ```
 
+For production, run `npm ci --omit=dev` in the consuming app. Install MCP Test Lab only as a dev dependency in the project where you run the CLI. Version 0.0.1 also declared it as an optional peer, so npm could retain it and its client dependencies. If you are pinned to 0.0.1, use `npm ci --omit=dev --omit=optional` only if the app can run without **all** optional dependencies.
+
 ### Install the Agent Skill (optional)
 
 Run this command from your project's root to install the [better-mcp skill](./.agents/skills/better-mcp/SKILL.md). It guides coding agents through defining, mounting and testing MCP tools.
@@ -102,6 +104,7 @@ import { z } from 'zod'
 
 export const measure = defineTool({
   description: 'Count the characters in a label',
+  annotations: { readOnlyHint: true, openWorldHint: false },
   input: { label: z.string().transform(s => s.length) },
   execute: ({ label }) => label, // number
 })
@@ -135,6 +138,7 @@ await mcp.call('latency')                   // { percentile: 70, ms: 128 }
 await mcp.call('source')                    // 'local'
 ```
 
+- Inline tools and `defineTool` accept `annotations` with `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`. Only visible tools advertise these hints in `tools/list`. Use scopes for access control.
 - Callers pass raw inputs. `execute` gets the parsed values after defaults, refinements and transforms, including asynchronous ones. Omit the argument if all fields are optional or defaulted.
 - A field map rejects unknown keys. A supplied Zod object keeps its own unknown-key policy. Tool discovery uses the input side of the JSON Schema. Registration fails early if Zod cannot describe it.
 - The context factory runs once per validated call. Put `context` before `tools` so TypeScript can infer its fields in inline tools. If you put it last, annotate its parameter with the exported `BaseContext` type.
@@ -163,6 +167,41 @@ export const POST = mcp.fetch
 ```
 
 HTTP uses stateless Streamable HTTP. The handler accepts POST and returns 405 for other methods. Requests with an `Origin` must match the request URL's origin. The local listener also checks the Host header. Authentication is off by default. The context factory does not run during discovery.
+
+### Single JSON responses
+
+The default legacy endpoint requires `Accept: application/json, text/event-stream` and streams results. For older JSON-RPC clients that use `response.json()`, opt in on the server.
+
+```ts
+import { defineMcp } from '@redbao/better-mcp'
+
+const mcp = defineMcp({
+  name: 'counter',
+  http: { responseMode: 'json' },
+  tools: { read: () => ({ count: 0 }) },
+})
+
+const response = await mcp.fetch(new Request('http://localhost/mcp', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', accept: 'application/json' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'read' } }),
+}))
+if (!response.ok) throw new Error(`HTTP ${response.status}`)
+if (response.status !== 202) {
+  const message = await response.json()
+  if (message.error) throw new Error(message.error.message)
+  console.log(message.result.structuredContent) // { count: 0 }
+}
+await mcp.close()
+```
+
+This mode also accepts a missing `Accept` or `*/*` for legacy POSTs. Notifications can return an empty 202. Modern requests still require a valid protocol envelope and matching headers. JSON mode drops intermediate notifications. Keep the default for progress updates. Subscription streams still use SSE.
+
+### HTTP memory benchmark
+
+After `npm ci` in the repository, run `npm run bench:http`. It compares 10,000 sequential local calls, raw SDK requests, default Fetch requests and JSON responses in separate processes. It consumes each response and records RSS and heap usage after GC every 1,000 calls. The HTTP cases use legacy POSTs without a network socket.
+
+For small containers, compare with `node --expose-gc --max-old-space-size=48 --max-semi-space-size=2 scripts/bench-http.ts fetch`. These flags tune V8 heap spaces. RSS can exceed them. Test realistic concurrency and payloads before adopting smaller heaps. Reuse the handler across requests and use `call` only for trusted local work without HTTP authentication.
 
 ### Optional authentication
 
@@ -217,7 +256,7 @@ export default app
 
 Use your project's framework. The Nuxt adapter needs a resolvable `h3` 1.15.11+ or 2.x. Hono middleware can use `c.req.json()` to cache the body. Reading `c.req.raw` directly consumes it. Express works before or after `express.json()`. Koa owns the streaming response and may report a disconnected client to its `error` listener as `ERR_STREAM_PREMATURE_CLOSE`.
 
-Stdio checks require a server without `auth`. Exercise HTTP middleware and permissions through [route tests](./test/adapters.test.mjs) or the CLI's `--url` option.
+Stdio checks require a server without `auth`. Exercise HTTP middleware and permissions through [route tests](./test/adapters.test.ts) or the CLI's `--url` option.
 
 ### Stdio client
 
