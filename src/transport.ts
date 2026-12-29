@@ -28,7 +28,18 @@ async function legacyJson(factory: McpServerFactory, request: Request, options: 
       sessionIdGenerator: undefined, enableJsonResponse: true,
     })
     await server.connect(transport)
-    return await transport.handleRequest(acceptJson(request), options)
+    const response = await transport.handleRequest(acceptJson(request), options)
+    if (!Array.isArray(options.parsedBody) || response.status !== 200 ||
+        !isJsonContentType(response.headers.get('content-type'))) return response
+
+    // The SDK unwraps a single reply, even for a batch containing notifications.
+    // Keep the serialized payload intact and never double-wrap a batch.
+    const body = await response.text()
+    const headers = new Headers(response.headers)
+    headers.delete('content-length')
+    return new Response(body.trimStart().startsWith('{') ? `[${body}]` : body, {
+      status: response.status, statusText: response.statusText, headers,
+    })
   } finally {
     await server.close()
   }

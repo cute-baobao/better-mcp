@@ -197,6 +197,8 @@ await mcp.close()
 
 This mode also accepts a missing `Accept` or `*/*` for legacy POSTs. Notifications can return an empty 202. Modern requests still require a valid protocol envelope and matching headers. JSON mode drops intermediate notifications. Keep the default for progress updates. Subscription streams still use SSE.
 
+For legacy batches, a successful JSON response is an array even when only one item needs a reply. A batch of notifications returns an empty 202. An empty request array returns 400.
+
 ### HTTP memory benchmark
 
 After `npm ci` in the repository, run `npm run bench:http`. It compares 10,000 sequential local calls, raw SDK requests, default Fetch requests and JSON responses in separate processes. It consumes each response and records RSS and heap usage after GC every 1,000 calls. The HTTP cases use legacy POSTs without a network socket.

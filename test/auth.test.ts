@@ -122,6 +122,29 @@ for (const responseMode of ['auto', 'json'] as const) {
   })
 }
 
+test('legacy JSON batches preserve HTTP authentication and scope challenges', async t => {
+  const server = defineMcp({
+    name: 'private-batch', http: { responseMode: 'json' },
+    auth: bearer(id => ({ user: { id }, scopes: [id] })),
+    tools: { write: { scopes: ['write'], execute: () => 'ok' } },
+  })
+  t.after(() => server.close())
+  const send = (headers: Record<string, string>) => server.fetch(new Request(resource, {
+    method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json', ...headers },
+    body: JSON.stringify([{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'write' } }]),
+  }))
+  for (const [headers, status] of [[{}, 401], [token('read'), 403]] as const) {
+    const denied = await send(headers)
+    assert.equal(denied.status, status)
+    assert.match(denied.headers.get('www-authenticate') ?? '', /^Bearer/)
+    assert.equal(Array.isArray(await denied.json()), false)
+  }
+  const allowed = await send(token('write'))
+  assert.equal(allowed.status, 200)
+  assert.match(allowed.headers.get('cache-control') ?? '', /no-store/)
+  assert.partialDeepStrictEqual(await allowed.json(), [{ id: 1, result: { content: [{ text: 'ok' }] } }])
+})
+
 test('scopes filter tools and reject direct calls before input transforms, context and execution', async t => {
   const effects: string[] = []
   const auth = bearer(value => ({ user: { id: value }, scopes: ['base', value] }), {

@@ -81,6 +81,35 @@ test('legacy JSON responses are opt-in and preserve empty notification responses
   assert.throws(() => defineMcp({ ...config, http: { responseMode: 'xml' } }), /responseMode/)
 })
 
+test('legacy JSON batches keep their array even when only one request needs a reply', async t => {
+  const server = defineMcp({ name: 'batch', http: { responseMode: 'json' }, tools: {} })
+  t.after(() => server.close())
+  const send = (body: unknown) => server.fetch(post(body, {
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+  }))
+  const ping = { jsonrpc: '2.0', id: 0, method: 'ping' }
+  const note = { jsonrpc: '2.0', method: 'notifications/initialized' }
+  const reply = { jsonrpc: '2.0', id: 0, result: {} }
+  assert.deepEqual(await (await send(ping)).json(), reply)
+  for (const batch of [[ping], [note, ping], [ping, note]]) {
+    const response = await send(batch)
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('content-type') ?? '', /^application\/json/)
+    assert.deepEqual(await response.json(), [reply])
+  }
+  const pair = await send([ping, { ...ping, id: 'second' }])
+  assert.deepEqual(await pair.json(), [reply, { ...reply, id: 'second' }])
+  const unknown = await send([{ ...ping, method: 'unknown' }])
+  assert.equal(unknown.status, 200)
+  assert.partialDeepStrictEqual(await unknown.json(), [{ id: 0, error: { code: -32601 } }])
+  const ack = await send([note])
+  assert.equal(ack.status, 202)
+  assert.equal(await ack.text(), '')
+  const empty = await send([])
+  assert.equal(empty.status, 400)
+  assert.equal((await empty.json()).error.code, -32600)
+})
+
 test('JSON mode keeps modern protocol routing, validation and errors', async t => {
   const server = defineMcp({ name: 'json', http: { responseMode: 'json' }, tools: { read: () => 'ok' } })
   t.after(() => server.close())
