@@ -1,53 +1,105 @@
 import { execFileSync } from 'node:child_process'
 import { setImmediate } from 'node:timers/promises'
-import { createMcpHandler, McpServer } from '@modelcontextprotocol/server'
-import { z } from 'zod'
-import { defineMcp } from '@redbao/better-mcp'
+import { parseArgs } from 'node:util'
 
-// Use a fresh process per sample series so V8 cannot reuse another mode's heap.
-const modes = ['call', 'sdk', 'fetch', 'json']
-const mode = process.argv[2]
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: {
+    calls: { type: 'string', default: '10000' },
+    tools: { type: 'string', default: '1' },
+    bytes: { type: 'string', default: '0' },
+    gc: { type: 'boolean', default: false },
+  },
+})
+const [mode] = positionals
+const modes = ['call', 'sdk', 'fetch', 'json', 'parsed', 'modern']
+const count = Number(values.calls)
+const tools = Number(values.tools)
+const bytes = Number(values.bytes)
+if (![count, tools, bytes].every(Number.isSafeInteger) || count < 1 || tools < 1 || bytes < 0 ||
+    positionals.length > 1 || (mode && !modes.includes(mode))) {
+  throw new Error('npm run bench:http -- [call|sdk|fetch|json|parsed|modern] [--calls N] [--tools N] [--bytes N] [--gc]')
+}
+
 if (!mode) {
-  console.log(process.version, process.platform, process.arch, ...process.execArgv)
-  console.log('mode\tcalls\tRSS MiB\theap MiB (after GC)')
+  // Keep the SDK and each transport in their own process, with a fresh heap.
   for (const name of modes) {
-    execFileSync(process.execPath, [...process.execArgv, process.argv[1]!, name], { stdio: 'inherit' })
+    execFileSync(process.execPath, [...process.execArgv, process.argv[1]!, name, ...process.argv.slice(2)], { stdio: 'inherit' })
   }
 } else {
-  if (!modes.includes(mode) || !global.gc) throw new Error('Use npm run bench:http [-- call|sdk|fetch|json]')
-  const read = () => ({ count: 0 })
-  const inputSchema = z.strictObject({})
-  const server = mode === 'sdk' ? createMcpHandler(() => {
-    const sdk = new McpServer({ name: 'demo', version: '0.0.1' })
-    sdk.registerTool('read', { inputSchema }, () => {
-      const result = read()
-      return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result }
+  const padding = 'x'.repeat(bytes)
+  const read = () => bytes ? { count: 0, padding } : { count: 0 }
+  const names = Array.from({ length: tools }, (_, i) => i === 0 ? 'read' : 'unused' + i)
+  const modern = mode === 'modern'
+  const json = mode === 'json' || mode === 'parsed'
+  const version = '2026-07-28'
+  const headers = {
+    'content-type': 'application/json',
+    accept: json ? 'application/json' : 'application/json, text/event-stream',
+    ...(modern && { 'mcp-protocol-version': version, 'mcp-method': 'tools/call', 'mcp-name': 'read' }),
+  }
+  const params = {
+    name: 'read', arguments: {},
+    ...(modern && { _meta: {
+      'io.modelcontextprotocol/protocolVersion': version,
+      'io.modelcontextprotocol/clientInfo': { name: 'bench', version: '1' },
+      'io.modelcontextprotocol/clientCapabilities': {},
+    } }),
+  }
+  const mcp = mode === 'sdk' ? undefined : (await import('@redbao/better-mcp')).defineMcp({
+    name: 'demo', tools: Object.fromEntries(names.map(name => [name, read])),
+    http: { responseMode: json ? 'json' : 'auto' },
+  })
+  async function rawSdk() {
+    const { createMcpHandler, McpServer } = await import('@modelcontextprotocol/server')
+    const { strictObject } = await import('zod')
+    const inputSchema = strictObject({})
+    return createMcpHandler(() => {
+      const sdk = new McpServer({ name: 'demo', version: '0.0.1' })
+      for (const name of names) sdk.registerTool(name, { inputSchema }, () => {
+        const result = read()
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result }
+      })
+      return sdk
     })
-    return sdk
-  }) : defineMcp({ name: 'demo', tools: { read }, http: { responseMode: mode === 'json' ? 'json' : 'auto' } })
-
+  }
+  const server = mcp ?? await rawSdk()
+  const url = 'http://localhost/mcp'
+  console.log(process.version, process.platform, process.arch, { mode, count, tools, bytes, gc: values.gc })
+  console.log('calls\tcalls/s\tRSS MiB\tpeak MiB\theap MiB')
+  const mib = (n: number) => (n / 1048576).toFixed(1)
+  let start = performance.now()
+  function sample(i: number, label = String(i)) {
+    const elapsed = performance.now() - start
+    const { rss, heapUsed } = process.memoryUsage()
+    console.log([label, Math.round(i * 1000 / elapsed), mib(rss), mib(process.resourceUsage().maxRSS * 1024), mib(heapUsed)].join('\t'))
+  }
   try {
-    for (let i = 0; i <= 10_000; i++) {
-      if (i % 1000 === 0) {
+    if (values.gc) global.gc?.()
+    sample(0)
+    start = performance.now()
+    for (let i = 1; i <= count; i++) {
+      if (mode === 'call') {
+        if ((await mcp!.call('read')).count !== 0) throw new Error('Unexpected local result')
+      } else {
+        const message = { jsonrpc: '2.0', id: i, method: 'tools/call', params }
+        const response = mode === 'parsed'
+          ? await mcp!.fetchParsed(new Request(url, { method: 'POST', headers }), message)
+          : await server.fetch(new Request(url, { method: 'POST', headers, body: JSON.stringify(message) }))
+        const body = await response.text()
+        const type = json || modern ? 'application/json' : 'text/event-stream'
+        if (!response.ok || !response.headers.get('content-type')?.startsWith(type) ||
+            !body.includes('"structuredContent":{"count":0')) throw new Error('Unexpected ' + mode + ' response')
+      }
+      if (i % 1000 === 0 || i === count) {
         await setImmediate()
-        global.gc()
-        const { rss, heapUsed } = process.memoryUsage()
-        console.log([mode, i, Math.round(rss / 1048576), Math.round(heapUsed / 1048576)].join('\t'))
+        if (values.gc) global.gc?.()
+        sample(i)
       }
-      if (i === 10_000) break
-      if (mode === 'call' && 'call' in server) {
-        if ((await server.call('read')).count !== 0) throw new Error('Unexpected local result')
-        continue
-      }
-      const response = await server.fetch(new Request('http://localhost/mcp', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: i, method: 'tools/call', params: { name: 'read', arguments: {} } }),
-      }))
-      const body = await response.text()
-      const type = mode === 'json' ? 'application/json' : 'text/event-stream'
-      if (!response.ok || !response.headers.get('content-type')?.startsWith(type) ||
-          !body.includes('"structuredContent":{"count":0}')) throw new Error('Unexpected ' + mode + ' response')
+    }
+    if (!values.gc && global.gc) {
+      global.gc()
+      sample(count, 'GC')
     }
   } finally {
     await server.close()

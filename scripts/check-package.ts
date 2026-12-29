@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { checkBundle } from './check-bundle.ts'
 
 const { values } = parseArgs({ options: { 'out-dir': { type: 'string' } } })
 const root = resolve(import.meta.dirname, '..')
@@ -27,6 +28,8 @@ try {
   const files = new Set(packedFiles.map(file => file.path))
   assert.equal(manifest.type, 'module')
   assert.ok(!packedFiles.some(file => /\.(cjs|cts)$/.test(file.path)))
+  assert.ok(!packedFiles.some(file => file.path.startsWith('dist/bench/')))
+  assert.ok(!packedFiles.some(file => file.path.endsWith('.d.js')))
   for (const [key, entry] of Object.entries<{ types: string; default: string; require?: string }>(manifest.exports)) {
     if (key === './package.json') continue
     assert.equal(entry.require, undefined)
@@ -41,7 +44,7 @@ try {
   install(join(cwd, pkg.filename), 'zod@4')
   for (const optional of [
     'h3', 'hono', 'express', 'fastify', 'koa', 'next', 'nuxt', 'mcp-test-lab',
-    'better-auth', '@better-auth/mcp', 'jose', '@clerk/backend', '@auth/core', 'bun-types',
+    'better-auth', '@better-auth/mcp', 'jose', '@clerk/backend', '@auth/core', 'bun-types', 'esbuild',
   ]) {
     assert.equal(existsSync(join(cwd, 'node_modules', optional)), false, optional)
   }
@@ -81,6 +84,23 @@ try {
     }
   `)
   assert.equal(cli('init').ok, true)
+  await checkBundle(cwd)
+  node('--input-type=module', '--eval', `
+    import assert from 'node:assert/strict'
+    import { mcp } from './app/mcp.mjs'
+    assert.equal(await mcp.call('add', { a: 24, b: 18 }), 42)
+    const request = new Request('https://example.test/mcp', {
+      method: 'POST', headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+    })
+    const list = { jsonrpc: '2.0', id: 1, method: 'tools/list' }
+    // A batch forces the dynamically imported transport to execute too.
+    for (const payload of [list, [list]]) {
+      const response = await mcp.fetchParsed(request, payload)
+      assert.equal(response.status, 200)
+      assert.ok((await response.text()).includes('"name":"add"'))
+    }
+    await mcp.close()
+  `)
   assert.equal(JSON.parse(node(npm, 'exec', '--offline', '--no', '--', manifest.name, '--version')).result.version, manifest.version)
   assert.equal(cli('--version').result.version, manifest.version)
   assert.throws(() => cli('inspect'), error =>
@@ -119,7 +139,7 @@ try {
     mkdirSync(dir, { recursive: true })
     copyFileSync(join(cwd, pkg.filename), join(dir, pkg.filename))
   }
-  console.log(`Verified ${pkg.filename} (${pkg.size} bytes), ESM exports, optional peers and CLI.`)
+  console.log(`Verified ${pkg.filename} (${pkg.size} bytes, ${pkg.unpackedSize} unpacked), ESM exports, optional peers and CLI.`)
 } finally {
   rmSync(cwd, { recursive: true, force: true })
 }

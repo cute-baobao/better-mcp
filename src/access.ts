@@ -1,7 +1,4 @@
-import {
-  OAuthError, OAuthErrorCode, bearerAuthChallengeResponse,
-  type AuthInfo, type McpHttpHandler as SdkHandler,
-} from '@modelcontextprotocol/server'
+import type { AuthInfo, McpHttpHandler as SdkHandler } from '@modelcontextprotocol/server'
 import type { AuthPlugin } from './index.js'
 import { publicAuthUrl } from './auth/url.js'
 
@@ -19,7 +16,12 @@ export function scopesOf(scopes: unknown): string[] {
   return [...unique]
 }
 
-export function denied(status: 401 | 403, scopes: string[], resourceMetadataUrl?: string) {
+export function identityOf(authInfo?: AuthInfo) {
+  return authInfo && { user: authInfo.extra?.user, scopes: Object.freeze([...authInfo.scopes]) }
+}
+
+export async function denied(status: 401 | 403, scopes: string[], resourceMetadataUrl?: string) {
+  const { OAuthError, OAuthErrorCode, bearerAuthChallengeResponse } = await import('./sdk.js')
   const error = status === 401
     ? new OAuthError(OAuthErrorCode.InvalidToken, 'Invalid or missing credentials')
     : new OAuthError(OAuthErrorCode.InsufficientScope, 'Insufficient scope')
@@ -29,13 +31,13 @@ export function denied(status: 401 | 403, scopes: string[], resourceMetadataUrl?
   })
 }
 
-export function protect(auth: AuthPlugin<object>, handler: SdkHandler) {
+export function protect(auth: AuthPlugin<object>, handler: Pick<SdkHandler, 'fetch'>) {
   if (!auth || typeof auth.authorize !== 'function') throw new TypeError('Invalid auth plugin')
   const required = scopesOf(auth.requiredScopes)
   const metadata = auth.resourceMetadataUrl
   if (metadata !== undefined) publicAuthUrl(metadata)
   const cacheControl = 'private, no-store, no-transform'
-  return async (request: Request) => {
+  return async (request: Request, supplied?: { parsedBody: unknown }) => {
     try {
       const response = await auth.authorize(request, async identity => {
         if (!identity?.user || typeof identity.user !== 'object') return denied(401, required, metadata)
@@ -54,7 +56,7 @@ export function protect(auth: AuthPlugin<object>, handler: SdkHandler) {
           extra: { user: identity.user },
           ...(metadata && { resourceMetadataUrl: metadata }),
         }
-        return handler.fetch(request, { authInfo })
+        return handler.fetch(request, { ...supplied, authInfo })
       })
       if (response instanceof Response) {
         // Preserve streaming bodies and challenges, including immutable provider responses.

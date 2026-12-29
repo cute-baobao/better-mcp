@@ -1,73 +1,111 @@
-import {
-  createMcpHandler, isJsonContentType, isLegacyRequest, readRequestBody,
-  WebStandardStreamableHTTPServerTransport, type McpHandlerRequestOptions, type McpServerFactory,
-} from '@modelcontextprotocol/server'
+import type { McpHandlerRequestOptions, McpHttpHandler } from '@modelcontextprotocol/server'
 import type { HttpOptions } from './index.js'
+import { legacyVersions, plainCall } from './json.js'
+import type { Lifetime } from './lifetime.js'
+import { commonJson } from './media.js'
+import type { CompiledTool } from './tools.js'
+
+let modulePromise: Promise<typeof import('./sdk.js')> | undefined
+const loadSdk = () => modulePromise ??= import('./sdk.js')
+
+export type Service = {
+  name: string
+  version: string
+  registry: ReadonlyMap<string, CompiledTool>
+  lifetime: Lifetime
+  requiredScopes: string[] | undefined
+}
 
 function error(status: number, code: number, message: string) {
   return Response.json({ jsonrpc: '2.0', id: null, error: { code, message } }, { status })
 }
 
-// Only adapt simple legacy clients. Leave the original request intact for auth and tool context.
-function acceptJson(request: Request) {
-  const accept = request.headers.get('accept')?.toLowerCase()
-  if (accept !== undefined && accept !== '*/*' && accept !== 'application/json') return request
-  const headers = new Headers(request.headers)
-  headers.set('accept', 'application/json, text/event-stream')
-  return new Request(request.url, { method: 'POST', headers, signal: request.signal })
-}
-
-// createMcpHandler's responseMode only controls modern exchanges. Use the SDK's
-// stateless JSON transport for legacy messages, keeping its scope challenges.
-async function legacyJson(factory: McpServerFactory, request: Request, options: McpHandlerRequestOptions) {
-  const server = await factory({
-    era: 'legacy', requestInfo: request, ...(options.authInfo && { authInfo: options.authInfo }),
-  })
-  try {
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined, enableJsonResponse: true,
-    })
-    await server.connect(transport)
-    const response = await transport.handleRequest(acceptJson(request), options)
-    if (!Array.isArray(options.parsedBody) || response.status !== 200 ||
-        !isJsonContentType(response.headers.get('content-type'))) return response
-
-    // The SDK unwraps a single reply, even for a batch containing notifications.
-    // Keep the serialized payload intact and never double-wrap a batch.
-    const body = await response.text()
-    const headers = new Headers(response.headers)
-    headers.delete('content-length')
-    return new Response(body.trimStart().startsWith('{') ? `[${body}]` : body, {
-      status: response.status, statusText: response.statusText, headers,
-    })
-  } finally {
-    await server.close()
+// Match the SDK's byte limit, including chunked uploads without Content-Length.
+// Reading the stream once lets any fallback reuse the same parsed body.
+const maxBytes = 4 * 1024 * 1024
+const decoder = new TextDecoder()
+async function readJson(request: Request, options?: McpHandlerRequestOptions) {
+  if (Number(request.headers.get('content-length')) > maxBytes) return undefined
+  if (options && Object.hasOwn(options, 'parsedBody')) {
+    // Snapshot middleware data with wire semantics. This keeps implicit values,
+    // getters and later mutations out of dispatch without a second Request.
+    const text = JSON.stringify(options.parsedBody)
+    if (text === undefined) throw new TypeError('Missing JSON value')
+    // UTF-8 uses at most three bytes per UTF-16 code unit.
+    if (text.length > maxBytes) return undefined
+    if (text.length * 3 > maxBytes) {
+      const bytes = typeof Buffer === 'undefined' ? new TextEncoder().encode(text).length : Buffer.byteLength(text)
+      if (bytes > maxBytes) return undefined
+    }
+    return JSON.parse(text) as unknown
   }
+  const reader = request.body?.getReader()
+  if (!reader) throw new Error('Missing request body')
+  // Bound memory by payload bytes even if the peer sends one byte per chunk.
+  // Grow only on demand and decode the complete UTF-8 sequence just once.
+  let data: Uint8Array | undefined
+  let length = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      const next = length + value.byteLength
+      if (next > maxBytes) return undefined
+      if (!data || next > data.byteLength) {
+        const capacity = data ? Math.min(maxBytes, Math.max(next, data.byteLength * 2)) : next
+        const larger = new Uint8Array(capacity)
+        if (data) larger.set(data)
+        data = larger
+      }
+      data.set(value, length)
+      length = next
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  if (data && data.byteLength !== length) data = data.subarray(0, length)
+  return JSON.parse(decoder.decode(data)) as unknown
 }
 
-export function createHttpHandler(factory: McpServerFactory, { responseMode = 'auto' }: HttpOptions = {}) {
-  if (responseMode === 'auto') return createMcpHandler(factory)
-  if (responseMode !== 'json') throw new TypeError('Invalid HTTP responseMode')
-  const handler = createMcpHandler(factory, { legacy: 'reject', responseMode })
+export function createHttpHandler(service: Service, { responseMode = 'auto' }: HttpOptions = {}) {
+  if (responseMode !== 'json' && responseMode !== 'auto') throw new TypeError('Invalid HTTP responseMode')
+  type Handler = Pick<McpHttpHandler, 'fetch' | 'close'>
+  let sdk: Promise<Handler> | undefined
+  const load = () => sdk ??= loadSdk().then(module => module.createSdkHandler(service, responseMode))
+
   return {
-    ...handler,
     async fetch(request: Request, options?: McpHandlerRequestOptions) {
-      if (!isJsonContentType(request.headers.get('content-type'))) return handler.fetch(request, options)
-      // Read once with the SDK's limit and reuse the parsed value for both
-      // classification and dispatch, without cloning the body stream.
+      const stream = responseMode === 'auto'
+      const accept = request.headers.get('accept')
+      const both = accept?.includes('application/json') && accept.includes('text/event-stream')
+      if (stream && !both && !(options && Object.hasOwn(options, 'parsedBody'))) {
+        return (await load()).fetch(request, options)
+      }
+      const type = request.headers.get('content-type')
+      if (!commonJson(type) && !(await loadSdk()).isJsonContentType(type)) {
+        return (await load()).fetch(request, options)
+      }
       let parsedBody: unknown
       try {
-        const body = await readRequestBody(request)
-        if (body.tooLarge) return error(413, -32000, 'Request body too large')
-        parsedBody = JSON.parse(body.text)
+        parsedBody = await readJson(request, options)
       } catch {
         return error(400, -32700, 'Parse error: Invalid JSON')
       }
-      const inputs = { ...options, parsedBody }
-      if (await isLegacyRequest(request, parsedBody)) {
-        return legacyJson(factory, request, inputs)
+      if (parsedBody === undefined) return error(413, -32000, stream
+        ? `Payload Too Large: Request body must not exceed ${maxBytes} bytes` : 'Request body too large')
+      if (service.lifetime.signal.aborted) return new Response(null, { status: 503 })
+      const version = request.headers.get('mcp-protocol-version')
+      const simple = !stream && (accept === null || accept === '*/*' || accept.toLowerCase() === 'application/json')
+      const legacy = version === null || legacyVersions.has(version)
+      if ((both || simple) && (legacy || (await loadSdk()).simpleModern(request, parsedBody))) {
+        const mode = !legacy ? 'modern' : stream ? 'stream' : 'json'
+        const response = plainCall(service, request, parsedBody, mode, options?.authInfo)
+        if (response) return response
       }
-      return handler.fetch(request, inputs)
+      return (await load()).fetch(request, { ...options, parsedBody })
+    },
+    async close() {
+      if (sdk) await (await sdk).close()
     },
   }
 }

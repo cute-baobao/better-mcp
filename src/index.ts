@@ -1,4 +1,4 @@
-import type { z } from 'zod'
+import type { $ZodObject, $ZodShape, $strip, input, output } from 'zod/v4/core'
 import { createServer } from './server.js'
 
 /** A fresh context for each tool invocation. Only HTTP calls have a request. */
@@ -31,12 +31,12 @@ export type AuthenticatedContext<User extends object> = BaseContext & {
 type CallContext<User extends object> =
   [User] extends [never] ? BaseContext : AuthenticatedContext<User>
 
-type Schema = z.ZodRawShape | z.ZodObject
+type Schema = $ZodShape | $ZodObject
 type ObjectSchema<S> =
-  S extends z.ZodObject ? S :
-  S extends z.ZodRawShape ? z.ZodObject<S> : never
+  S extends $ZodObject ? S :
+  S extends $ZodShape ? $ZodObject<S, $strip> : never
 
-type Parsed<S> = S extends Schema ? z.output<ObjectSchema<S>> : Record<string, never>
+type Parsed<S> = S extends Schema ? output<ObjectSchema<S>> : Record<string, never>
 
 /** Discovery hints. Kept structural so consumers do not need Node's global types. */
 export type ToolAnnotations = {
@@ -63,9 +63,9 @@ type Tools<S, C, User> = {
 }
 
 type CallArgs<T> = T extends { input: infer S }
-  ? {} extends z.input<ObjectSchema<S>>
-    ? [input?: z.input<ObjectSchema<S>>]
-    : [input: z.input<ObjectSchema<S>>]
+  ? {} extends input<ObjectSchema<S>>
+    ? [input?: input<ObjectSchema<S>>]
+    : [input: input<ObjectSchema<S>>]
   : []
 
 type Result<T> =
@@ -76,6 +76,8 @@ type Result<T> =
 export type McpHttpHandler = {
   /** A detached Fetch API handler. Mount it on your own MCP route. */
   fetch(request: Request): Promise<Response>
+  /** For middleware that already read this request's JSON body. */
+  fetchParsed?(request: Request, parsedBody: unknown): Promise<Response>
 }
 
 export type HttpOptions = {
@@ -84,6 +86,8 @@ export type HttpOptions = {
 }
 
 export type HttpServer = McpHttpHandler & {
+  /** Reuse the request's headers and signal with JSON already read by middleware. */
+  fetchParsed(request: Request, parsedBody: unknown): Promise<Response>
   /** Serve /mcp on 127.0.0.1. Use port 0 to request a free port. */
   listen(port: number): Promise<void>
   /** The local endpoint after listen() resolves. */

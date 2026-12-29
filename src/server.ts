@@ -1,8 +1,7 @@
-import { McpServer, requireScopes, type McpServerFactory, type Tool } from '@modelcontextprotocol/server'
 import { protect, scopesOf } from './access.js'
 import type { AuthPlugin, BaseContext, HttpOptions } from './index.js'
+import { Lifetime } from './lifetime.js'
 import { createHttpHandler } from './transport.js'
-import { encodeResult } from './result.js'
 import { compileTools, type ContextFactory } from './tools.js'
 
 type Configuration = {
@@ -19,52 +18,17 @@ export function createServer({ name, version = '0.0.1', tools, context, auth, ht
   if (typeof version !== 'string' || !version.trim()) throw new TypeError('Invalid server version')
   if (context !== undefined && typeof context !== 'function') throw new TypeError('Invalid context factory')
   const registry = compileTools(tools, context)
-  const requiredScopes = scopesOf(auth?.requiredScopes)
+  const requiredScopes = auth && scopesOf(auth.requiredScopes)
   for (const tool of registry.values()) {
     if (!auth && tool.scopes.length) throw new TypeError(`Tool "${tool.name}" declares scopes but no auth plugin is configured`)
   }
-  const shutdown = new AbortController()
+  const lifetime = new Lifetime()
 
-  const factory: McpServerFactory = ({ requestInfo: request, authInfo }) => {
-    if (auth && (!request || !authInfo?.extra?.user)) throw new Error('Missing authenticated HTTP request')
-    const identity = authInfo && { user: authInfo.extra?.user, scopes: Object.freeze([...authInfo.scopes]) }
-    const server = new McpServer({ name, version }, { capabilities: { tools: { listChanged: false } } })
-    const visible: Tool[] | undefined = auth ? [] : undefined
-    for (const tool of registry.values()) {
-      if (identity && tool.scopes[0] && !tool.scopes.every(scope => identity.scopes.includes(scope))) {
-        // Let both SDK transports issue a 403 before validation, without registering the business handler.
-        server.registerTool(tool.name, {
-          scopeChallenge: requireScopes(tool.scopes[0], ...tool.scopes.slice(1),
-            ...requiredScopes.filter(scope => !tool.scopes.includes(scope))),
-        }, () => ({ isError: true, content: [] }))
-        continue
-      }
-      visible?.push(tool.definitionForList)
-      server.registerTool(tool.name, {
-        inputSchema: tool.wireSchema,
-        ...tool.metadata,
-      }, async (input, { mcpReq }) => {
-        const signals = [shutdown.signal, mcpReq.signal]
-        if (request) signals.push(request.signal)
-        const signal = AbortSignal.any(signals)
-        try {
-          const result = await tool.run(input, request ? { request, signal, ...identity } : { signal })
-          return encodeResult(result)
-        } catch {
-          return { isError: true, content: [{ type: 'text', text: `Tool "${tool.name}" failed` }] }
-        }
-      })
-    }
-    if (visible && visible.length !== registry.size) {
-      server.server.setRequestHandler('tools/list', () => ({ tools: visible }))
-    }
-    return server
-  }
-
-  const handler = createHttpHandler(factory, http)
+  const service = { name, version, registry, lifetime, requiredScopes }
+  const handler = createHttpHandler(service, http)
   const dispatch = auth === undefined ? handler.fetch : protect(auth, handler)
-  async function fetch(request: Request) {
-    if (shutdown.signal.aborted) return new Response(null, { status: 503 })
+  async function handle(request: Request, supplied?: { parsedBody: unknown }) {
+    if (lifetime.signal.aborted) return new Response(null, { status: 503 })
     const origin = request.headers.get('origin')
     if (origin !== null && origin !== new URL(request.url).origin) {
       return new Response('Forbidden origin', { status: 403 })
@@ -72,9 +36,10 @@ export function createServer({ name, version = '0.0.1', tools, context, auth, ht
     if (request.method !== 'POST') {
       return new Response(null, { status: 405, headers: { Allow: 'POST' } })
     }
-    return dispatch(request)
+    return dispatch(request, supplied)
   }
 
+  const fetch = (request: Request) => handle(request)
   let listener: Promise<{ close(): Promise<void> }> | undefined
   let stdio: Promise<{ close(): Promise<void> }> | undefined
   let url: string | undefined
@@ -82,17 +47,22 @@ export function createServer({ name, version = '0.0.1', tools, context, auth, ht
 
   return {
     async call(toolName: string, input?: unknown) {
-      shutdown.signal.throwIfAborted()
+      lifetime.signal.throwIfAborted()
       if (auth) throw new Error('Authentication requires an HTTP request. Use mcp.fetch() instead of mcp.call().')
       const tool = registry.get(toolName)
       if (!tool) throw new Error(`Unknown MCP tool "${toolName}"`)
-      const signal = AbortSignal.any([shutdown.signal])
-      return tool.run(await tool.parse(input), { signal })
+      const invocation = lifetime.begin()
+      try {
+        return await tool.run(await tool.parse(input), { signal: invocation.signal })
+      } finally {
+        invocation.dispose()
+      }
     },
     fetch,
+    fetchParsed: (request: Request, parsedBody: unknown) => handle(request, { parsedBody }),
     get url() { return url },
     async listen(port: number) {
-      shutdown.signal.throwIfAborted()
+      lifetime.signal.throwIfAborted()
       if (listener) throw new Error('This MCP server is already listening')
       const start = import('./http.js').then(http => http.listen(port, fetch))
       listener = start
@@ -104,10 +74,11 @@ export function createServer({ name, version = '0.0.1', tools, context, auth, ht
       }
     },
     async stdio() {
-      shutdown.signal.throwIfAborted()
+      lifetime.signal.throwIfAborted()
       if (auth) throw new Error('Authentication requires an HTTP request. Use HTTP instead of stdio.')
       if (stdio) throw new Error('This MCP server already owns stdio')
-      stdio = import('@modelcontextprotocol/server/stdio').then(sdk => sdk.serveStdio(factory))
+      stdio = Promise.all([import('./sdk.js'), import('@modelcontextprotocol/server/stdio')])
+        .then(([{ createFactory }, sdk]) => sdk.serveStdio(createFactory(service)))
       try {
         await stdio
       } catch (error) {
@@ -117,7 +88,7 @@ export function createServer({ name, version = '0.0.1', tools, context, auth, ht
     },
     close() {
       if (!closing) {
-        shutdown.abort()
+        lifetime.close()
         closing = Promise.all([
           handler.close(),
           listener?.then(handle => handle.close(), () => undefined),

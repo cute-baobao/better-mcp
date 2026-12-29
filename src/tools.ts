@@ -1,7 +1,9 @@
-import { specTypeSchemas, type StandardSchemaWithJSON, type Tool } from '@modelcontextprotocol/server'
-import { z } from 'zod'
+import { ToolAnnotationsSchema } from '@modelcontextprotocol/core'
+import type { StandardSchemaWithJSON, Tool } from '@modelcontextprotocol/server'
+import { parseAsync, strictObject, toJSONSchema, ZodError, type ZodRawShape } from 'zod'
+import { $ZodObject, $ZodType } from 'zod/v4/core'
 import type { BaseContext } from './index.js'
-import { scopesOf } from './access.js'
+import { scopesOf, type identityOf } from './access.js'
 
 export type ContextFactory = (ctx: BaseContext) => object | Promise<object>
 
@@ -11,14 +13,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null
 }
 
-function inputSchema(input: unknown): z.ZodObject {
-  if (input === undefined) return z.strictObject({})
-  if (input instanceof z.ZodObject) return input
-  if (!isRecord(input) || !Object.values(input).every(field => field instanceof z.ZodType)) {
+function inputSchema(input: unknown): $ZodObject {
+  if (input === undefined) return emptyInput
+  if (input instanceof $ZodObject) return input
+  if (!isRecord(input) || !Object.values(input).every(field => field instanceof $ZodType)) {
     throw new TypeError('Expected a Zod field map or z.object(...)')
   }
-  return z.strictObject(input as z.ZodRawShape)
+  return strictObject(input as ZodRawShape)
 }
+
+const emptyInput = strictObject({})
+const emptyJson = toJSONSchema(emptyInput, { io: 'input' })
 
 function compileTool(name: string, definition: unknown, context?: ContextFactory) {
   if (!/^[A-Za-z0-9_.-]{1,128}$/.test(name) || name in Object.prototype) {
@@ -36,43 +41,45 @@ function compileTool(name: string, definition: unknown, context?: ContextFactory
   if (description !== undefined && typeof description !== 'string') {
     throw new TypeError(`Tool "${name}" needs a string description`)
   }
-  const annotations = spec.annotations === undefined ? undefined
-    : specTypeSchemas.ToolAnnotations['~standard'].validate(spec.annotations)
-  if (annotations?.issues) throw new TypeError(`Invalid annotations for tool "${name}"`)
+  const annotations = spec.annotations === undefined ? undefined : ToolAnnotationsSchema.safeParse(spec.annotations)
+  if (annotations && !annotations.success) throw new TypeError(`Invalid annotations for tool "${name}"`)
   const metadata = {
     ...(description !== undefined && { description }),
-    ...(annotations && { annotations: annotations.value }),
+    ...(annotations && { annotations: annotations.data }),
   }
 
   const schema = inputSchema(spec.input)
-  const json = z.toJSONSchema(schema, { io: 'input' })
-  const parse = (raw: unknown = {}) => schema.parseAsync(raw)
+  const json = schema === emptyInput ? emptyJson : toJSONSchema(schema, { io: 'input' })
+  const parse = (raw: unknown = {}) => parseAsync(schema, raw)
+
+  async function validate(raw: unknown) {
+    try {
+      return { value: await parse(raw) }
+    } catch (error) {
+      if (!(error instanceof ZodError)) throw new Error('Input validation failed')
+      return {
+        issues: error.issues.map(issue => ({
+          path: issue.path,
+          message: issue.code === 'invalid_type' ? `Expected ${issue.expected}` : issue.code,
+        })),
+      }
+    }
+  }
 
   // The SDK calls Standard Schema validation before invoking the handler.
   // Use the very same async parse as call() and never run transforms twice.
   const wireSchema: StandardSchemaWithJSON = {
     '~standard': {
       ...schema['~standard'],
-      jsonSchema: { ...schema['~standard'].jsonSchema, input: () => json },
-      async validate(raw: unknown) {
-        try {
-          return { value: await parse(raw) }
-        } catch (error) {
-          if (!(error instanceof z.ZodError)) throw new Error('Input validation failed')
-          return {
-            issues: error.issues.map(issue => ({
-              path: issue.path,
-              message: issue.code === 'invalid_type' ? `Expected ${issue.expected}` : issue.code,
-            })),
-          }
-        }
-      },
+      jsonSchema: { input: () => json, output: () => toJSONSchema(schema) },
+      validate,
     },
   }
 
   async function run(parsed: unknown, base: BaseContext): Promise<unknown> {
     base.signal.throwIfAborted()
-    const extra = await context?.(base)
+    if (!context) return execute(parsed, base)
+    const extra = await context(base)
     base.signal.throwIfAborted()
     const ctx = { ...extra, ...base }
     if (!base.request) delete ctx.request
@@ -83,12 +90,27 @@ function compileTool(name: string, definition: unknown, context?: ContextFactory
     name, ...metadata,
     inputSchema: json as Tool['inputSchema'],
   }
-  return { name, metadata, scopes, definitionForList, wireSchema, parse, run }
+  const requiresHeaders = schema !== emptyInput && JSON.stringify(json).includes('"x-mcp-header"')
+  return { name, metadata, scopes, requiresHeaders, definitionForList, wireSchema, parse, validate, run }
+}
+
+export type CompiledTool = ReturnType<typeof compileTool>
+
+export function allowed(tool: CompiledTool, identity: ReturnType<typeof identityOf>) {
+  return !tool.scopes.length || !!identity && tool.scopes.every(scope => identity.scopes.includes(scope))
+}
+
+export function listTools(registry: ReadonlyMap<string, CompiledTool>, identity: ReturnType<typeof identityOf>) {
+  const tools = []
+  for (const tool of registry.values()) {
+    if (allowed(tool, identity)) tools.push(tool.definitionForList)
+  }
+  return { tools }
 }
 
 export function compileTools(tools: unknown, context?: ContextFactory) {
   if (!isRecord(tools)) throw new TypeError('Expected tools to be an object keyed by tool name')
-  const registry = new Map<string, ReturnType<typeof compileTool>>()
+  const registry = new Map<string, CompiledTool>()
   for (const [name, definition] of Object.entries(tools)) {
     try {
       registry.set(name, compileTool(name, definition, context))

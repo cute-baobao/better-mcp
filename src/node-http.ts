@@ -10,14 +10,9 @@ type RequestDetails = {
   body?: unknown
 }
 
-function requestBody(req: IncomingMessage, headers: Headers, parsed: unknown) {
+function requestBody(req: IncomingMessage, parsed: unknown) {
   if (req.method !== 'POST') return null
   if (parsed === undefined) return Readable.toWeb(req) as ReadableStream<Uint8Array>
-
-  // The framework may have decompressed or rewritten the body before parsing it.
-  headers.delete('content-encoding')
-  headers.delete('transfer-encoding')
-  headers.delete('content-length')
   return Buffer.isBuffer(parsed) ? new Uint8Array(parsed) : JSON.stringify(parsed)
 }
 
@@ -45,14 +40,24 @@ export async function fetchNode(
 
   const url = `${protocol}://${host}${path}`
   if (!URL.canParse(url)) return new Response('Invalid request URL', { status: 400 })
+  const parsed = details.body
+  const supplied = req.method === 'POST' && parsed !== undefined
+  if (supplied) {
+    // The framework may have decompressed or rewritten the body before parsing it.
+    headers.delete('content-encoding')
+    headers.delete('transfer-encoding')
+    headers.delete('content-length')
+  }
   const init = {
     method: req.method ?? 'GET',
-    body: requestBody(req, headers, details.body),
     headers,
     signal: disconnectSignal(res),
     duplex: 'half',
   }
-  return mcp.fetch(new Request(url, init))
+  if (supplied && !Buffer.isBuffer(parsed) && mcp.fetchParsed) {
+    return mcp.fetchParsed(new Request(url, init), parsed)
+  }
+  return mcp.fetch(new Request(url, { ...init, body: requestBody(req, parsed) }))
 }
 
 export async function dispatch(

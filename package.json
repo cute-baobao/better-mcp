@@ -1,6 +1,6 @@
 {
   "name": "@redbao/better-mcp",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Define typed MCP tools once and run them locally, over HTTP, or on stdio.",
   "license": "MIT",
   "publishConfig": {
@@ -89,6 +89,7 @@
   "main": "./dist/index.js",
   "files": [
     "dist/*.js",
+    "!dist/*.d.js",
     "dist/index.d.ts",
     "dist/adapters",
     "dist/auth",
@@ -102,18 +103,19 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && esbuild \"src/**/*.ts\" --outbase=src --outdir=dist --format=esm --platform=node --target=node22 --minify --log-level=warning",
     "check": "npm run build && tsc --noEmit",
     "test": "npm run check && node --test --test-timeout=15000 test/*.test.ts",
     "mcp": "node dist/cli/index.js --entry examples/mcp.ts",
     "test:lab": "npm run --silent mcp -- cases",
     "test:auth": "npm run build && node --test --test-timeout=20000 test/auth*.test.ts",
     "test:package": "node scripts/check-package.ts",
-    "bench:http": "node --expose-gc scripts/bench-http.ts",
+    "bench:http": "esbuild scripts/bench-http.ts --outfile=dist/bench/http.js --format=esm --platform=node --target=node22 --log-level=warning && node --expose-gc dist/bench/http.js",
     "example": "npm run build && node examples/local.ts",
     "prepare": "npm run build"
   },
   "dependencies": {
+    "@modelcontextprotocol/core": "^2.6.0",
     "@modelcontextprotocol/server": "^2.6.0",
     "zod": "^4.6.7"
   },
@@ -126,6 +128,7 @@
     "@types/node": "^22.20.8",
     "better-auth": "^1.7.32",
     "bun-types": "1.5.0",
+    "esbuild": "0.28.2",
     "express": "^5.3.0",
     "fastify": "^5.12.10",
     "h3": "^1.15.11",

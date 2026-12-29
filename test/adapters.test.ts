@@ -26,6 +26,28 @@ import { lab } from './lab-client.ts'
 
 const path = '/api/tools'
 
+test('Hono reuses cached JSON with a charset and accepts fetch-only handlers', async () => {
+  const init = callRequest('ping')
+  init.headers.set('content-type', 'application/json; charset=utf-8')
+  const app = new Hono()
+  app.use('*', async (c, next) => { await c.req.json(); await next() })
+  app.all('/parsed', toHonoHandler({
+    async fetch() { assert.fail('The cached JSON should not be converted to a new Request') },
+    async fetchParsed(request, payload) {
+      assert.equal(request.bodyUsed, true)
+      return Response.json(payload)
+    },
+  }))
+  app.all('/raw', toHonoHandler({
+    async fetch(request) { return Response.json(await request.json()) },
+  }))
+  for (const route of ['/parsed', '/raw']) {
+    const response = await app.request(route, init)
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), JSON.parse(init.body))
+  }
+})
+
 async function serve(t: TestContext, handler: RequestListener) {
   const server = createServer(handler)
   server.listen(0, '127.0.0.1')
