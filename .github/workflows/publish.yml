@@ -57,12 +57,22 @@ jobs:
             assert.equal(pkg.repository.url, "git+https://github.com/cute-baobao/better-mcp.git")
           '
           npm publish "$file" --access public --provenance --ignore-scripts
-          for attempt in 1 2 3 4 5; do
-            if [[ "$(npm view "@redbao/better-mcp@$version" dist.integrity --prefer-online)" == "$EXPECTED_INTEGRITY" ]]; then
+          # npm accepts the upload before the version is visible in the registry.
+          # Poll only the read endpoint. Never retry the publish operation here.
+          deadline=$((SECONDS + 300))
+          while true; do
+            if actual=$(npm view "@redbao/better-mcp@$version" dist.integrity --prefer-online --fetch-retries=0 --fetch-timeout=10000 --loglevel=silent) && [[ -n "$actual" ]]; then
+              if [[ "$actual" != "$EXPECTED_INTEGRITY" ]]; then
+                echo "::error::Published package integrity differs from the tested archive."
+                exit 1
+              fi
               echo "Verified @redbao/better-mcp@$version on npm." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-            sleep "$((attempt * 3))"
+            if (( SECONDS >= deadline )); then
+              echo "::error::Upload accepted but the registry has not returned integrity. Check npm before retrying."
+              exit 1
+            fi
+            echo "Waiting for npm to expose @redbao/better-mcp@$version..."
+            sleep 10
           done
-          echo "::error::Could not verify the published tarball on npm."
-          exit 1
