@@ -45,6 +45,14 @@ Install [`@redbao/better-mcp`](https://www.npmjs.com/package/@redbao/better-mcp)
 npm install @redbao/better-mcp zod@4
 ```
 
+### Install the Agent Skill (optional)
+
+Run this command from your project's root to install the [better-mcp skill](./.agents/skills/better-mcp/SKILL.md). It guides coding agents through defining, mounting and testing MCP tools.
+
+```sh
+npx skills add cute-baobao/better-mcp --skill better-mcp
+```
+
 ## For coding agents and CI
 
 The [project skill](./.agents/skills/better-mcp/SKILL.md) and [AGENTS.md](./AGENTS.md) describe the local workflow. After `npm ci` in this checkout, try the tabletop server.

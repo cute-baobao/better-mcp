@@ -45,6 +45,14 @@ node examples/local.ts
 npm install @redbao/better-mcp zod@4
 ```
 
+### 安装 Agent Skill（可选）
+
+在你的项目根目录运行以下命令，安装 [better-mcp Skill](./.agents/skills/better-mcp/SKILL.md)。它会指导编码 Agent 定义、挂载和测试 MCP 工具。
+
+```sh
+npx skills add cute-baobao/better-mcp --skill better-mcp
+```
+
 ## 给编码 Agent 和 CI
 
 [项目 Skill](./.agents/skills/better-mcp/SKILL.md) 和 [AGENTS.md](./AGENTS.md) 提供了开发和验收步骤。在本仓库执行 `npm ci` 后可直接运行下面的命令。
