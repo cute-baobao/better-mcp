@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { z } from 'zod'
-import { defineMcp } from 'better-mcp'
+import { defineMcp } from '@redbao/better-mcp'
 
 const endpoint = new URL('https://mcp.example.test/api/tools')
 

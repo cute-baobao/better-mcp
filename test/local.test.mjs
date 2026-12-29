@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { z } from 'zod'
-import { defineMcp, defineTool } from 'better-mcp'
+import { defineMcp, defineTool } from '@redbao/better-mcp'
 import { mcp } from '../examples/mcp.ts'
 
 test('the tabletop example supports inference-friendly raw business results', async () => {

@@ -1,0 +1,68 @@
+name: Publish to npm
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'cute-baobao/better-mcp'
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+          path: release
+          digest-mismatch: error
+      - name: Publish the verified tarball with npm Trusted Publishing
+        shell: bash
+        env:
+          EXPECTED_INTEGRITY: ${{ needs.verify.outputs.integrity }}
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          file="./release/redbao-better-mcp-$version.tgz"
+          digest=$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)
+          if [[ "sha512-$digest" != "$EXPECTED_INTEGRITY" ]]; then
+            echo "::error::Downloaded package differs from the archive tested by CI."
+            exit 1
+          fi
+          tar -xOf "$file" package/package.json | node --input-type=module -e '
+            import assert from "node:assert/strict"
+            import { readFileSync } from "node:fs"
+            const pkg = JSON.parse(readFileSync(0, "utf8"))
+            assert.equal(pkg.name, "@redbao/better-mcp")
+            assert.equal("v" + pkg.version, process.env.GITHUB_REF_NAME)
+            assert.equal(pkg.repository.url, "git+https://github.com/cute-baobao/better-mcp.git")
+          '
+          npm publish "$file" --access public --provenance --ignore-scripts
+          for attempt in 1 2 3 4 5; do
+            if [[ "$(npm view "@redbao/better-mcp@$version" dist.integrity --prefer-online)" == "$EXPECTED_INTEGRITY" ]]; then
+              echo "Verified @redbao/better-mcp@$version on npm." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep "$((attempt * 3))"
+          done
+          echo "::error::Could not verify the published tarball on npm."
+          exit 1

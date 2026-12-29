@@ -1,0 +1,64 @@
+---
+name: better-mcp
+description: Define, mount and verify TypeScript MCP tools built with better-mcp. Use for defineMcp, defineTool, framework routes and MCP Test Lab contract checks in a project that uses this library.
+---
+
+# Building tools with better-mcp
+
+Find the definition module and existing test command. In the framework checkout use
+`npm run --silent mcp --` as the prefix after building. In an application use
+`npx --no-install @redbao/better-mcp`. Checks use the optional `mcp-test-lab` dev dependency
+and print one JSON document.
+
+## Define the public contract
+
+- Export a named `mcp` or a default server from a trusted ESM entry. The CLI imports it,
+  so keep listeners, stdio startup and other top-level effects in separate files.
+- Define each public name once as a key of `tools`. Use `defineTool` for a standalone
+  definition. Inline tools can infer custom app context.
+- Put `context` before `tools`. Validate raw input with Zod 4. Exercise defaults and
+  transforms with raw values. On servers without auth, use `mcp.call` to inspect exceptions.
+- For Hono use `app.all('/mcp', toHonoHandler(mcp))` from `@redbao/better-mcp/hono`.
+
+## Authenticated HTTP
+
+Use `auth: betterAuth(auth)` from `@redbao/better-mcp/better-auth` for existing sessions.
+Use `betterAuthOAuth` from `@redbao/better-mcp/better-auth/oauth` for MCP OAuth access
+tokens. Read `examples/auth/README.md` before mounting discovery routes.
+Map grants from trusted server data. Require scopes on individual tools and
+check record ownership with `ctx.user`. Keep credentials out of results and logs.
+
+Protected servers reject local calls and stdio. In this repository run
+`npm run test:auth` for isolated Better Auth and MCP Test Lab checks.
+In an app use `npx --no-install @redbao/better-mcp --url <endpoint> inspect` on an
+authorized test endpoint. Supply `MCP_LAB_BEARER` or `MCP_LAB_HEADERS` through
+the environment. Use `cases` for a direct denied call since `call` checks
+discovery first. Check 401, 403, zero writes on denial and the visible tools
+for each identity. Compare snapshots for the same identity.
+
+## Check a change
+
+Use `--entry path/to/mcp.ts` for a custom definition. Node must be able to import
+it directly. For code requiring path aliases or a bundler use the built ESM file.
+
+```sh
+npx --no-install @redbao/better-mcp inspect
+npx --no-install @redbao/better-mcp snapshot > before.json
+npx --no-install @redbao/better-mcp call add --args '{"a":24,"b":18}'
+npx --no-install @redbao/better-mcp cases mcp-cases.json
+npx --no-install @redbao/better-mcp diff before.json
+```
+
+Use a fresh snapshot path. Inspect lists schemas without calling tools. Call only
+tools whose effects are authorized. Review cases before replay since they bypass
+client-side validation to test error paths. Prefer synthetic data. Use `--args -`
+for JSON on stdin and avoid logging sensitive results.
+
+For a numeric return value assert `/result/content/0/text` as a string. For an
+object use `/result/structuredContent/<field>`. Expect `tool_error` for invalid
+arguments and `rpc_error` for an unknown name in a case. A standalone `call`
+can fail earlier with `schema_error`.
+
+Exit 0 means the check passed. Exit 1 includes failed expectations and tool-list
+changes. Inspect `kind`, `result.cases` or `result.added/removed/changed` before
+updating a baseline. Exit 2 indicates invalid input or a setup problem.

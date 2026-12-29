@@ -1,28 +1,24 @@
-import { createServer, type IncomingMessage } from 'node:http'
+import { createServer } from 'node:http'
 import { once } from 'node:events'
-
-function isMcpRequest(req: IncomingMessage): req is IncomingMessage & { method: string; url: string } {
-  return !!req.method && req.url?.split('?', 1)[0] === '/mcp'
-}
+import { localhostAllowedHostnames, validateHostHeader } from '@modelcontextprotocol/server'
+import { toNodeHandler } from './adapters/node.js'
 
 export async function listen(port: number, fetch: (request: Request) => Promise<Response>) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new RangeError('listen(port) requires an integer from 0 through 65535')
   }
-  // Next.js 14 parses the adapter's private fields even in fetch-only routes.
-  // Keep the Node adapter external for webpack, resolved by Node at listen time.
-  const { localhostHostValidation, toNodeHandler } = await import(
-    /* webpackIgnore: true */ '@modelcontextprotocol/node'
-  )
-  const validHost = localhostHostValidation()
+  const allowedHosts = localhostAllowedHostnames()
   const handle = toNodeHandler({ fetch })
   const server = createServer((req, res) => {
-    if (!validHost(req, res)) return
-    if (!isMcpRequest(req)) {
+    if (!validateHostHeader(req.headers.host, allowedHosts).ok) {
+      res.writeHead(403).end()
+      return
+    }
+    if (req.url?.split('?', 1)[0] !== '/mcp') {
       res.writeHead(404).end()
       return
     }
-    void handle(req, res).catch(() => res.destroy())
+    void handle(req, res)
   })
 
   server.listen(port, '127.0.0.1')

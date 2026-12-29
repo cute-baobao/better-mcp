@@ -1,4 +1,4 @@
-import { defineMcp, defineTool, type BaseContext } from 'better-mcp'
+import { defineMcp, defineTool, type BaseContext } from '@redbao/better-mcp'
 import { z } from 'zod'
 
 type Equal<A, B> =

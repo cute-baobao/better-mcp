@@ -7,6 +7,30 @@ export type BaseContext = {
   readonly request?: Request
 }
 
+/** Returned by an application after verifying its credential. */
+export type AuthIdentity<User extends object> = {
+  readonly user: User
+  readonly scopes?: readonly string[]
+  readonly expiresAt?: Date
+  readonly clientId?: string
+}
+
+/** An HTTP gate. Only a verified identity may enter the MCP dispatcher. */
+export type AuthPlugin<User extends object> = {
+  readonly requiredScopes?: readonly string[]
+  readonly resourceMetadataUrl?: string
+  authorize(request: Request, allow: (identity: AuthIdentity<User>) => Promise<Response>): Promise<Response>
+}
+
+export type AuthenticatedContext<User extends object> = BaseContext & {
+  readonly request: Request
+  readonly user: User
+  readonly scopes: readonly string[]
+}
+
+type CallContext<User extends object> =
+  [User] extends [never] ? BaseContext : AuthenticatedContext<User>
+
 type Schema = z.ZodRawShape | z.ZodObject
 type ObjectSchema<S> =
   S extends z.ZodObject ? S :
@@ -14,15 +38,17 @@ type ObjectSchema<S> =
 
 type Parsed<S> = S extends Schema ? z.output<ObjectSchema<S>> : Record<string, never>
 
-type ToolSpec<S, C> = {
+type ToolSpec<S, C, Scopes = readonly string[]> = {
   name?: never
   description?: string
+  /** All declared scopes must be granted for discovery and execution. */
+  scopes?: Scopes
   input?: S & Schema
   execute: (input: Parsed<S>, ctx: C) => unknown
 }
 
-type Tools<S, C> = {
-  [K in keyof S]: (() => unknown) | ToolSpec<S[K], C>
+type Tools<S, C, User> = {
+  [K in keyof S]: (() => unknown) | ToolSpec<S[K], C, [User] extends [never] ? never : readonly string[]>
 }
 
 type CallArgs<T> = T extends { input: infer S }
@@ -35,25 +61,32 @@ type Result<T> =
   T extends (...args: never[]) => infer R ? Awaited<R> :
   T extends { execute: (...args: never[]) => infer R } ? Awaited<R> : never
 
-export type Server<T> = {
-  /** Validate a local call and return the original JavaScript result. */
-  call<K extends keyof T & string>(
-    name: K, ...args: CallArgs<T[NoInfer<K>]>
-  ): Promise<Result<T[K]>>
+/** The only interface a framework adapter needs. */
+export type McpHttpHandler = {
   /** A detached Fetch API handler. Mount it on your own MCP route. */
   fetch(request: Request): Promise<Response>
+}
+
+export type HttpServer = McpHttpHandler & {
   /** Serve /mcp on 127.0.0.1. Use port 0 to request a free port. */
   listen(port: number): Promise<void>
   /** The local endpoint after listen() resolves. */
   readonly url: string | undefined
-  /** Serve MCP on stdin and stdout. Send application logs to stderr. */
-  stdio(): Promise<void>
   /** Shut down this instance and cancel outstanding work. Safe to repeat. */
   close(): Promise<void>
 }
 
+export type Server<T> = HttpServer & {
+  /** Validate a local call and return the original JavaScript result. */
+  call<K extends keyof T & string>(
+    name: K, ...args: CallArgs<T[NoInfer<K>]>
+  ): Promise<Result<T[K]>>
+  /** Serve MCP on stdin and stdout. Send application logs to stderr. */
+  stdio(): Promise<void>
+}
+
 /** Define a reusable tool. Its key in tools determines its public name. */
-export function defineTool<const S, const T>(tool: ToolSpec<S, BaseContext> & T): T {
+export function defineTool<const S, const T, C extends BaseContext = BaseContext>(tool: ToolSpec<S, C> & T): T {
   return tool
 }
 
@@ -62,12 +95,15 @@ export function defineMcp<
   const S,
   const T extends Record<string, unknown>,
   C extends object = {},
+  User extends object = never,
 >(config: {
   name: string
   version?: string
+  /** HTTP authentication runs before protocol negotiation, discovery and calls. */
+  auth?: AuthPlugin<User>
   /** Put context before tools so TypeScript can infer its return fields in execute. */
-  context?: (ctx: BaseContext) => C | Promise<C>
-  tools: Tools<S, BaseContext & Omit<C, keyof BaseContext>> & T
-}): Server<T> {
-  return createServer(config) as Server<T>
+  context?: (ctx: CallContext<User>) => C | Promise<C>
+  tools: Tools<S, CallContext<User> & Omit<C, keyof CallContext<User>>, User> & T
+}): [User] extends [never] ? Server<T> : HttpServer {
+  return createServer(config) as [User] extends [never] ? Server<T> : HttpServer
 }

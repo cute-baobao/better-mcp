@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+
+const { values } = parseArgs({ options: { 'out-dir': { type: 'string' } } })
+const root = resolve(import.meta.dirname, '..')
+const cwd = mkdtempSync(join(tmpdir(), 'better-mcp-consumer-'))
+const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+const npm = process.env.npm_execpath
+assert.ok(npm, 'Use npm run test:package')
+const node = (...args) => execFileSync(process.execPath, args, { cwd, encoding: 'utf8' })
+const install = (...packages) => node(npm, 'install', '--prefer-offline', '--no-fund', '--no-audit',
+  '--ignore-scripts', ...packages)
+const cli = (...args) => JSON.parse(node(join('node_modules', manifest.name, manifest.bin['better-mcp']), ...args))
+
+try {
+  const packed = execFileSync(process.execPath, [npm, 'pack', '--json', '--pack-destination', cwd],
+    { cwd: root, encoding: 'utf8' })
+  const [pkg] = JSON.parse(packed)
+  assert.equal(pkg.name, '@redbao/better-mcp')
+  assert.equal(pkg.version, manifest.version)
+  assert.equal(pkg.filename, `redbao-better-mcp-${manifest.version}.tgz`)
+  const files = new Set(pkg.files.map(file => file.path))
+  assert.equal(manifest.type, 'module')
+  assert.ok(!pkg.files.some(file => /\.(cjs|cts)$/.test(file.path)))
+  for (const [key, entry] of Object.entries(manifest.exports)) {
+    if (key === './package.json') continue
+    assert.equal(entry.require, undefined)
+    for (const path of [entry.types, entry.default]) assert.ok(files.has(path.slice(2)), path)
+  }
+  for (const path of [manifest.bin['better-mcp'], '.agents/skills/better-mcp/SKILL.md',
+    'examples/auth/README.md', 'examples/auth/README.zh-CN.md', 'examples/auth/mcp.ts', 'examples/auth/oauth.ts',
+    'examples/starter/AGENTS.md', 'examples/starter/mcp.ts', 'examples/starter/mcp-cases.json']) {
+    assert.ok(files.has(path), path)
+  }
+  writeFileSync(join(cwd, 'package.json'), JSON.stringify({ private: true, type: 'module' }))
+  install(join(cwd, pkg.filename), 'zod@4')
+  for (const optional of [
+    'h3', 'hono', 'express', 'fastify', 'koa', 'next', 'nuxt', 'mcp-test-lab',
+    'better-auth', '@better-auth/mcp', 'jose', '@clerk/backend', '@auth/core', 'bun-types',
+  ]) {
+    assert.equal(existsSync(join(cwd, 'node_modules', optional)), false, optional)
+  }
+  writeFileSync(join(cwd, 'consumer.ts'), `
+    import { defineMcp } from '@redbao/better-mcp'
+    import { apiKey } from '@redbao/better-mcp/auth'
+    import { betterAuth } from '@redbao/better-mcp/better-auth'
+    import { toHonoHandler } from '@redbao/better-mcp/hono'
+    import { clerk } from '@redbao/better-mcp/clerk'
+    import { authJs } from '@redbao/better-mcp/auth-js'
+    const server = defineMcp({
+      name: 'protected',
+      auth: apiKey(key => key ? { user: { id: 1 } } : null),
+      tools: { profile: { execute: (_, ctx) => ctx.user.id.toFixed() } },
+    })
+    toHonoHandler(server)
+    // @ts-expect-error authentication requires HTTP
+    server.call('profile')
+  `)
+  node(join(root, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--target', 'ES2022',
+    '--module', 'NodeNext', '--exactOptionalPropertyTypes', 'consumer.ts')
+  node('--input-type=module', '--eval', `
+    import assert from 'node:assert/strict'
+    import { defineMcp } from '@redbao/better-mcp'
+    import { apiKey } from '@redbao/better-mcp/auth'
+    const mcp = defineMcp({ name: 'smoke', tools: { ping: () => 'pong' } })
+    assert.equal(await mcp.call('ping'), 'pong')
+    await mcp.close()
+    const locked = defineMcp({ name: 'private', auth: apiKey(() => null), tools: {} })
+    const missing = await locked.fetch(new Request('https://example.test/mcp', { method: 'POST' }))
+    assert.equal(missing.status, 401)
+    assert.equal(missing.headers.get('www-authenticate'), 'ApiKey')
+    await locked.close()
+    for (const adapter of ['hono', 'express', 'fastify', 'koa', 'next-js', 'node', 'better-auth', 'auth-js', 'clerk']) {
+      await import('@redbao/better-mcp/' + adapter)
+    }
+  `)
+  assert.equal(cli('init').ok, true)
+  assert.equal(JSON.parse(node(npm, 'exec', '--offline', '--no', '--', manifest.name, '--version')).result.version, manifest.version)
+  assert.equal(cli('--version').result.version, manifest.version)
+  assert.throws(() => cli('inspect'), error =>
+    error.status === 2 && JSON.parse(error.stdout).error.message.includes('mcp-test-lab'))
+  install('--save-dev', ...Object.keys(manifest.peerDependencies).map(name => name + '@' + manifest.devDependencies[name]))
+  node('--input-type=module', '--eval', `
+    import assert from 'node:assert/strict'
+    import '@redbao/better-mcp/nuxt'
+    import { jwt } from '@redbao/better-mcp/auth/jwt'
+    import { betterAuth } from '@redbao/better-mcp/better-auth'
+    import { betterAuthOAuth } from '@redbao/better-mcp/better-auth/oauth'
+    import { betterAuth as createAuth } from 'better-auth'
+    import { defineMcp } from '@redbao/better-mcp'
+    import { randomBytes } from 'node:crypto'
+    const auth = createAuth({
+      baseURL: 'https://example.test', secret: randomBytes(32).toString('hex'), telemetry: { enabled: false },
+    })
+    const mcp = defineMcp({ name: 'smoke', auth: betterAuth(auth), tools: {} })
+    const missing = await mcp.fetch(new Request('https://example.test/mcp', { method: 'POST' }))
+    assert.equal(missing.status, 401)
+    await mcp.close()
+    assert.equal(typeof jwt, 'function')
+    assert.equal(typeof betterAuthOAuth, 'function')
+  `)
+  assert.equal(cli('inspect').result.server.name, 'calculator')
+  assert.equal(cli('cases').result.passed, 4)
+  assert.equal(cli('call', 'add', '--args', '{"a":24,"b":18}').result.content[0].text, '42')
+  if (values['out-dir']) {
+    const dir = resolve(values['out-dir'])
+    mkdirSync(dir, { recursive: true })
+    copyFileSync(join(cwd, pkg.filename), join(dir, pkg.filename))
+  }
+  console.log(`Verified ${pkg.filename} (${pkg.size} bytes), ESM exports, optional peers and CLI.`)
+} finally {
+  rmSync(cwd, { recursive: true, force: true })
+}

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "tabletop": {
+      "command": "node",
+      "args": ["stdio.ts"]
+    }
+  }
+}

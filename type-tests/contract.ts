@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { defineMcp } from 'better-mcp'
+import { defineMcp } from '@redbao/better-mcp'
 import { mcp } from '../examples/mcp.ts'
 
 const ping = mcp.call('ping')

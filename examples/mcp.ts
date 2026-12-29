@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { defineMcp } from 'better-mcp'
+import { defineMcp } from '@redbao/better-mcp'
 import { rollDice } from './tools.ts'
 
 export const mcp = defineMcp({

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { defineTool } from 'better-mcp'
+import { defineTool } from '@redbao/better-mcp'
 
 // 内部函数名不影响对外暴露的工具名。
 export const rollDice = defineTool({

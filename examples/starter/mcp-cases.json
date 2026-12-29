@@ -1,0 +1,26 @@
+[
+  {
+    "name": "Ping",
+    "method": "tools/call",
+    "params": { "name": "ping", "arguments": {} },
+    "expect": { "equals": { "/result/content/0/text": "pong" } }
+  },
+  {
+    "name": "Add two numbers",
+    "method": "tools/call",
+    "params": { "name": "add", "arguments": { "a": 24, "b": 18 } },
+    "expect": { "equals": { "/result/content/0/text": "42" } }
+  },
+  {
+    "name": "Reject a string as a number",
+    "method": "tools/call",
+    "params": { "name": "add", "arguments": { "a": "24", "b": 18 } },
+    "expect": { "kind": "tool_error", "equals": { "/result/isError": true } }
+  },
+  {
+    "name": "Reject an unknown tool",
+    "method": "tools/call",
+    "params": { "name": "unknown_tool", "arguments": {} },
+    "expect": { "kind": "rpc_error", "equals": { "/error/code": -32602 } }
+  }
+]

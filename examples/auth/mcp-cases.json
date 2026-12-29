@@ -1,0 +1,16 @@
+[
+  {
+    "name": "Authenticated profile",
+    "method": "tools/call",
+    "params": { "name": "profile", "arguments": {} },
+    "expect": { "equals": { "/result/structuredContent/name": "Editor" } }
+  },
+  {
+    "name": "Write access",
+    "method": "tools/call",
+    "params": { "name": "rename", "arguments": { "title": "Draft" } },
+    "expect": {
+      "equals": { "/result/structuredContent/title": "Draft", "/result/structuredContent/by": "Editor" }
+    }
+  }
+]

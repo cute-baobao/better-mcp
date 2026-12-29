@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
-import { defineMcp } from 'better-mcp'
+import { defineMcp } from '@redbao/better-mcp'
 import { mcp } from '../examples/mcp.ts'
 
 const revisions = ['2025-11-25', '2026-07-28']

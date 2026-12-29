@@ -1,0 +1,7 @@
+[
+  {
+    "name": "Attempt a direct write",
+    "method": "tools/call",
+    "params": { "name": "rename", "arguments": { "title": "Draft" } }
+  }
+]

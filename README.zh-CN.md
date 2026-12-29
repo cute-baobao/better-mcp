@@ -1,11 +1,11 @@
 # better-mcp
 
-[English](./README.md) · 0.0.1 · [MIT](./LICENSE)
+[English](./README.md) · [npm](https://www.npmjs.com/package/@redbao/better-mcp) · [CI](https://github.com/cute-baobao/better-mcp/actions/workflows/ci.yml) · [MIT](./LICENSE)
 
 用一个 TypeScript 对象定义 MCP 工具。同一份定义可以在测试里直接调用，也可以挂到现有 HTTP 路由，或通过 stdio 交给本地客户端。
 
 ```ts
-import { defineMcp } from 'better-mcp'
+import { defineMcp } from '@redbao/better-mcp'
 import { z } from 'zod'
 
 export const mcp = defineMcp({
@@ -26,7 +26,7 @@ const total = await mcp.call('add', { a: 2, b: 3 }) // 5，推导为 number
 
 ## 运行示例
 
-使用 Node.js 22.18 及以上版本和 ESM。建议开启 TypeScript 严格模式。
+使用 Node.js 22.18 及以上版本。包只提供 ESM 构建。建议开启 TypeScript 严格模式，并使用 `NodeNext` 或 `bundler` 模块解析。
 
 ```sh
 git clone https://github.com/cute-baobao/better-mcp.git
@@ -39,15 +39,49 @@ node examples/local.ts
 
 ### 在其他项目安装
 
-**npm 上已有同名同版本的其他包。** 请从这个仓库打包安装。
+请安装 [`@redbao/better-mcp`](https://www.npmjs.com/package/@redbao/better-mcp)。无作用域的 `better-mcp` 属于其他项目。安装后的命令名仍是 `better-mcp`。
 
 ```sh
-# 在 better-mcp 目录执行
-npm pack
-
-# 在你的应用目录执行，替换为上一步生成的文件路径
-npm install /path/to/better-mcp-0.0.1.tgz zod@4
+npm install @redbao/better-mcp zod@4
 ```
+
+## 给编码 Agent 和 CI
+
+[项目 Skill](./.agents/skills/better-mcp/SKILL.md) 和 [AGENTS.md](./AGENTS.md) 提供了开发和验收步骤。在本仓库执行 `npm ci` 后可直接运行下面的命令。
+
+```sh
+npm run --silent mcp -- inspect
+npm run --silent mcp -- call add --args '{"a":24,"b":18}'
+npm run --silent mcp -- cases
+```
+
+CLI 会通过 [MCP Test Lab](https://github.com/cute-baobao/mcp-test-lab) 启动一次短期 stdio 会话。它会导入 `examples/mcp.ts`，按真实 MCP 协议发现和调用工具，完成后退出。无需端口、浏览器或模型。加法示例的 `result.content[0].text` 是 `"42"`。
+
+### 在应用中使用
+
+先按上面的方式安装本项目的包，再按需安装测试工具。在一个已有的 ESM 项目中运行以下命令。
+
+```sh
+npm install -D mcp-test-lab@^2.1.2
+npx --no-install @redbao/better-mcp init
+npx --no-install @redbao/better-mcp list tools
+npx --no-install @redbao/better-mcp cases
+```
+
+`init` 在当前目录创建 [示例定义和回归用例](./examples/starter)，保留现有 `AGENTS.md` 并追加一次指引。已有 `mcp.ts` 或 `mcp-cases.json` 时，它会停止写入。已有应用可以单独执行 `agent-init` 添加指引。
+
+```sh
+npx --no-install @redbao/better-mcp inspect
+npx --no-install @redbao/better-mcp snapshot > before.json
+# 修改工具后，检查新增、删除和变化的工具
+npx --no-install @redbao/better-mcp diff before.json
+```
+
+- 默认入口是当前目录的 `mcp.ts`，支持具名导出 `mcp` 或默认导出。`--entry` 可指定 Node 能直接导入的 TS 或 ESM 文件。导入会执行顶层代码，请只加载可信模块，把 `listen()` 和 `stdio()` 放在独立入口。
+- `inspect` 和 `list tools` 只读取公开信息。`call` 在调用前按输入结构校验参数，`--args -` 从 stdin 读取 JSON。`cases [文件]` 默认回放入口同目录的 `mcp-cases.json`，可直接发送错误参数验证异常分支。先检查用例是否会产生副作用。
+- 每条命令向 stdout 写入一份 JSON。退出码 `0` 表示成功，`1` 表示执行、断言失败或发现工具变化，`2` 表示参数或环境错误。`diff` 比较工具名、描述、输入结构等公开字段，不执行工具。行为变化请用 `cases` 检查。
+- 可以通过 `--protocol legacy|modern|auto` 选择协议，`--timeout 5000` 设置每次操作的超时毫秒数。工具的返回值可能包含敏感信息。
+- 需要可视化调试时，在本仓库执行 `npx --no-install mcp-test-lab --config examples/lab.json`，在 stdio 中选择 `tabletop`。同一份 [回归用例](./examples/mcp-cases.json) 也可以用 Test Lab 的 `cases ... --url` 验证本地 HTTP 路由。
 
 ## 定义工具
 
@@ -55,7 +89,7 @@ npm install /path/to/better-mcp-0.0.1.tgz zod@4
 
 ```ts
 // tools.ts
-import { defineTool } from 'better-mcp'
+import { defineTool } from '@redbao/better-mcp'
 import { z } from 'zod'
 
 export const measure = defineTool({
@@ -67,7 +101,7 @@ export const measure = defineTool({
 
 ```ts
 // mcp.ts
-import { defineMcp } from 'better-mcp'
+import { defineMcp } from '@redbao/better-mcp'
 import { z } from 'zod'
 import { measure } from './tools.js'
 
@@ -96,7 +130,7 @@ await mcp.call('source')                    // 'local'
 - 调用方传入原始值，`execute` 收到经过校验、默认值处理和转换后的值。支持异步校验和转换。所有字段都可选或有默认值时，可以省略整个参数对象。
 - Zod 字段表会拒绝未声明的字段。传入已有的 `z.object(...)` 时，保留它原有的字段处理规则。工具发现展示转换前的输入结构。无法生成 JSON Schema 的输入会在注册时报错。
 - 参数校验通过后，每次调用单独创建上下文。把 `context` 放在 `tools` 前面，内联工具就能自动推导自定义字段。如果写在后面，可以用包导出的 `BaseContext` 标注回调参数。
-- 独立的 `defineTool` 能推导 `ctx.signal` 和可选的 `ctx.request`。只有 HTTP 调用提供请求，可读取请求头和 URL，协议层负责读取请求体。
+- 独立的 `defineTool` 能推导 `ctx.signal` 和可选的 `ctx.request`。需要身份时，使用 `@redbao/better-mcp` 导出的 `AuthenticatedContext<User>` 标注 `execute` 的第二个参数。HTTP 请求可读取请求头和 URL，协议层负责读取请求体。
 - 工具名长度为 1 至 128 个字符，支持英文字母、数字、点、连字符和下划线。`constructor` 等对象原型属性名保留。
 
 ## 运行入口
@@ -120,7 +154,62 @@ import { mcp } from '@/lib/mcp'
 export const POST = mcp.fetch
 ```
 
-HTTP 使用无状态 Streamable HTTP，只接受 POST，其他方法返回 405。请求携带 `Origin` 时须与请求 URL 同源。本地监听还会检查 Host。**首版不内置鉴权。** 暴露私有工具时，请在调用 `mcp.fetch` 之前检查访问权限。工具发现阶段不会执行 `context`。
+HTTP 使用无状态 Streamable HTTP，只接受 POST，其他方法返回 405。请求携带 `Origin` 时须与请求 URL 同源。本地监听还会检查 Host。默认不启用鉴权。工具发现阶段不会执行 `context`。
+
+### 可选鉴权
+
+已有 Better Auth 实例时，给 `defineMcp` 传入 `auth` 即可保护整个 HTTP 端点。只需要登录时可直接写 `auth: betterAuth(auth)`。要按权限开放工具，可从自己的权限表读取当前用户的授权。
+
+```ts
+import { defineMcp } from '@redbao/better-mcp'
+import { betterAuth } from '@redbao/better-mcp/better-auth'
+import { auth, permissionsFor } from './auth.ts'
+
+export const mcp = defineMcp({
+  name: 'notes',
+  auth: betterAuth(auth, { scopes: ({ user }) => permissionsFor(user.id) }),
+  tools: {
+    profile: {
+      scopes: ['notes:read'],
+      execute: (_, ctx) => ({ id: ctx.user.id, name: ctx.user.name }),
+    },
+  },
+})
+```
+
+- 每次 HTTP 请求都会重新验证身份。凭据缺失、无效或会话已过期时返回 401。所有工具都需要登录，包括没有声明 `scopes` 的工具。
+- `requiredScopes` 限制整个端点，工具的 `scopes` 必须全部满足。未授权的工具不会出现在列表里，直接调用会在参数校验和业务逻辑之前返回 403。工具还需根据 `ctx.user` 检查具体数据的归属。
+- 声明工具权限却未配置鉴权时，注册会失败。启用 `auth` 后只开放 HTTP，`mcp.call()` 和 `mcp.stdio()` 均不可用。请用 `mcp.fetch()` 或 `better-mcp --url <地址> inspect` 验证。
+
+参见[鉴权与测试指南](./examples/auth/README.zh-CN.md)，包含 Better Auth 会话、[OAuth 和 Hono](./examples/auth/oauth.ts)、API Key、Bearer、JWT、Clerk、Auth.js 和自定义插件。只使用核心包时无需安装这些依赖。
+
+### 框架适配器
+
+使用独立的 ESM 子路径。核心包不安装 Web 框架，也不会加载测试 CLI。配置 `auth` 后，[Hono 示例](./examples/hono.ts) 的挂载方式保持不变，也可以继续使用宿主中间件。
+
+```ts
+import { Hono } from 'hono'
+import { toHonoHandler } from '@redbao/better-mcp/hono'
+import { mcp } from './mcp.ts'
+
+const app = new Hono()
+app.all('/mcp', toHonoHandler(mcp))
+export default app
+```
+
+| 环境 | 导入路径 | 挂载方式 |
+| --- | --- | --- |
+| Hono 4 / 5 | `@redbao/better-mcp/hono` | `app.all('/mcp', toHonoHandler(mcp))` |
+| Express | `@redbao/better-mcp/express` | `app.all('/mcp', toExpressHandler(mcp))` |
+| Fastify | `@redbao/better-mcp/fastify` | `app.all('/mcp', toFastifyHandler(mcp))` |
+| Koa | `@redbao/better-mcp/koa` | `router.all('/mcp', toKoaHandler(mcp))` |
+| Next.js App Router | `@redbao/better-mcp/next-js` | `export const { GET, POST, DELETE } = toNextJsHandler(mcp)` |
+| Nuxt | `@redbao/better-mcp/nuxt` | 在 `server/api/mcp.ts` 中写 `export default toNuxtHandler(mcp)` |
+| Node.js HTTP | `@redbao/better-mcp/node` | `createServer(toNodeHandler(mcp))`，由宿主限制路径和 Host |
+
+请使用项目自己的框架版本。Nuxt 适配器需要可解析的 `h3` 1.15.11+ 或 2.x。Hono 支持中间件通过 `c.req.json()` 缓存请求体。直接读完 `c.req.raw` 后无法恢复请求体。Express 可在 `express.json()` 前后挂载。Koa 负责写回流，客户端中断时可能通过应用的 `error` 事件报告 `ERR_STREAM_PREMATURE_CLOSE`。
+
+stdio 验收只适用于未启用 `auth` 的实例。HTTP 中间件和权限请用 [路由测试](./test/adapters.test.mjs) 或 CLI 的 `--url` 验证。
 
 ### 配置 stdio 客户端
 
@@ -151,4 +240,11 @@ HTTP 使用无状态 Streamable HTTP，只接受 POST，其他方法返回 405�
 
 ## 开发验证
 
-运行 `npm test` 构建安装包代码、检查[类型断言](./type-tests/contract.ts)，并验证本地调用、Fetch、真实回环 HTTP 以及 stdio 子进程。传输测试使用官方 MCP 客户端，覆盖 `2025-11-25` 和 `2026-07-28` 两个协议版本。
+- `npm test` 构建代码，检查[类型推导](./type-tests/contract.ts)、编辑器补全、框架路由、CLI 和两种传输，覆盖 `2025-11-25` 和 `2026-07-28` 两个协议版本。
+- 构建后执行 `npm run --silent test:lab`，通过 stdio 回放桌游用例。Hono 路由测试会通过 HTTP 复用相同用例。
+- `npm run test:auth` 生成临时身份，使用本地 Better Auth 和 MCP Test Lab 测试登录、权限变化、过期、撤销及 OAuth 授权码流程，无需线上账号。
+- `npm run test:package` 将打包文件安装到临时 ESM 项目，先验证核心无需框架依赖，再装入可选依赖并运行模板 CLI。
+
+## 版本发布
+
+[CI](./.github/workflows/ci.yml) 会在 PR 和推送到 `main` 时自动运行，覆盖 Node 22.18、24 和 26。推送 `v0.0.2` 这样的稳定版本标签会触发[发布流程](./.github/workflows/publish.yml)。流程会复跑 CI，检查提交已进入 `main`，核对标签和 `package.json` 版本，通过 npm Trusted Publishing 发布验收过的压缩包，并比对注册表里的完整性校验值。详见[维护者指南](./RELEASING.md)。

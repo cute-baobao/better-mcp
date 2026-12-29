@@ -1,0 +1,37 @@
+[
+  {
+    "name": "Discover the default number of sides",
+    "method": "tools/list",
+    "expect": { "equals": { "/result/tools/2/inputSchema/properties/sides/default": 6 } }
+  },
+  {
+    "name": "Add two numbers",
+    "method": "tools/call",
+    "params": { "name": "add", "arguments": { "a": 24, "b": 18 } },
+    "expect": { "equals": { "/result/content/0/text": "42" } }
+  },
+  {
+    "name": "Return structured defaults and call context",
+    "method": "tools/call",
+    "params": { "name": "score", "arguments": { "player": "Ada" } },
+    "expect": {
+      "equals": {
+        "/result/structuredContent/player": "Ada",
+        "/result/structuredContent/round": 3,
+        "/result/structuredContent/points": 0
+      }
+    }
+  },
+  {
+    "name": "Reject a one-sided die",
+    "method": "tools/call",
+    "params": { "name": "roll", "arguments": { "sides": 1 } },
+    "expect": { "kind": "tool_error" }
+  },
+  {
+    "name": "Only the public name roll is available",
+    "method": "tools/call",
+    "params": { "name": "rollDice", "arguments": {} },
+    "expect": { "kind": "rpc_error", "equals": { "/error/code": -32602 } }
+  }
+]

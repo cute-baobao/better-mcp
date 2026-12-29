@@ -1,6 +1,7 @@
-import type { StandardSchemaWithJSON } from '@modelcontextprotocol/server'
+import type { StandardSchemaWithJSON, Tool } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import type { BaseContext } from './index.js'
+import { scopesOf } from './access.js'
 
 export type ContextFactory = (ctx: BaseContext) => object | Promise<object>
 
@@ -31,6 +32,7 @@ function compileTool(name: string, definition: unknown, context?: ContextFactory
   }
   if ('name' in spec) throw new TypeError(`Use the tools key "${name}" instead of a name field`)
   const { execute, description } = spec
+  const scopes = scopesOf(spec.scopes)
   if (description !== undefined && typeof description !== 'string') {
     throw new TypeError(`Tool "${name}" needs a string description`)
   }
@@ -70,7 +72,11 @@ function compileTool(name: string, definition: unknown, context?: ContextFactory
     return execute(parsed, ctx)
   }
 
-  return { name, description, wireSchema, parse, run }
+  const definitionForList = {
+    name, ...(description !== undefined && { description }),
+    inputSchema: json as Tool['inputSchema'],
+  }
+  return { name, description, scopes, definitionForList, wireSchema, parse, run }
 }
 
 export function compileTools(tools: unknown, context?: ContextFactory) {
