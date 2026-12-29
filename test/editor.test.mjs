@@ -13,6 +13,7 @@ test('the editor completes tool names, input fields and returned data', t => {
   `
   const service = ts.createLanguageService({
     ...ts.sys,
+    useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
     getCompilationSettings: () => ({
       strict: true,
       target: ts.ScriptTarget.ES2022,
