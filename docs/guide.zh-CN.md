@@ -1,6 +1,6 @@
 # better-mcp 使用指南
 
-[快速开始](../README.zh-CN.md) · [English](./guide.md)
+[快速开始](../README.zh-CN.md) · [版本路线图与发布验收](./roadmap.zh-CN.md) · [English](./guide.md)
 
 ## 运行示例
 
