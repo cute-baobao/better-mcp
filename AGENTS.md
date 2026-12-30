@@ -1,5 +1,21 @@
 # Working on better-mcp
 
+## Branch and deployment workflow
+
+- Check the current branch before editing. Make all code, test, documentation
+  and workflow changes on `dev`. Commit them there. Preserve any uncommitted
+  work when switching branches.
+- Reserve `main` for stable deployments. Before merging `dev` into `main`,
+  run `npm test`, `npm run --silent test:lab` and the applicable checks below
+  on the candidate commit. Resolve failures on `dev` and rerun the checks.
+  If a pull request is open, wait for its CI checks to pass.
+- Once the candidate is stable, the user merges it into `main` and pushes
+  `main` for deployment. Only the user may push branches or tags.
+- A push to `main` runs CI. Publishing to npm requires a separate version
+  tag as described in [RELEASING.md](./RELEASING.md).
+
+## Development and validation
+
 This checkout is the library. Use Node.js 22.18+ and `npm ci` to prepare it.
 Run `npm test` for strict types, editor inference, framework adapters and protocol tests.
 Build with `npm run build` before checking a changed CLI or library directly.
