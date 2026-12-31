@@ -56,7 +56,7 @@ test('global and tool layers wrap execution once, including exceptions and short
   assert.deepEqual(records, ['in app', 'out app'])
 })
 
-test('each hook gets a metadata snapshot and only the caller gets the result', async t => {
+test('by default each hook gets a metadata snapshot and only the caller gets the result', async t => {
   const seen: string[] = []
   const outer = defineMiddleware({
     extend(ctx) {
@@ -461,6 +461,63 @@ test('selected HTTP, user, input and result data stay with one layer of one veri
   }))
   assert.deepEqual([executions, observations.length, events.length], [24, 48, 24])
   assert.doesNotMatch(JSON.stringify({ observations, events }), /fixture-private|authorization|cookie|secret/i)
+})
+
+test('modern HTTP maps a validated call once with either a live or already consumed body', async t => {
+  const version = '2026-07-28'
+  let executions = 0
+  let parses = 0
+  const mcp = defineMcp({
+    name: 'modern', http,
+    tools: {
+      add: {
+        input: { a: z.string().transform(raw => { parses++; return Number(raw) }), b: z.number().default(18) },
+        middleware: [defineMiddleware({
+          access: ['input', 'request', 'result', 'user'],
+          async handle(ctx, next) {
+            assert.deepEqual(ctx.input, { a: 24, b: 18 })
+            assert.equal(ctx.request?.headers.get('mcp-name'), 'add')
+            assert.equal(ctx.request?.body, null)
+            assert.equal(ctx.user, undefined)
+            await next()
+            assert.equal(ctx.result, 42)
+          },
+          mapResult: value => ({ total: value }),
+        })],
+        execute: ({ a, b }) => { executions++; return a + b },
+      },
+    },
+  })
+  t.after(() => mcp.close())
+  for (const parsed of [false, true]) {
+    const request = new Request('http://localhost/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json', accept: 'application/json, text/event-stream',
+        'mcp-method': 'tools/call', 'mcp-name': 'add', 'mcp-protocol-version': version,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0', id: 1, method: 'tools/call',
+        params: {
+          name: 'add', arguments: { a: '24' },
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': version,
+            'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' },
+            'io.modelcontextprotocol/clientCapabilities': {},
+          },
+        },
+      }),
+    })
+    const response = parsed
+      ? await mcp.fetchParsed(request, await request.json())
+      : await mcp.fetch(request)
+    assert.equal(response.status, 200)
+    const { result } = await response.json()
+    assert.equal(result.resultType, 'complete')
+    assert.deepEqual(result.structuredContent, { total: 42 })
+    assert.deepEqual(JSON.parse(result.content[0].text), { total: 42 })
+  }
+  assert.deepEqual([executions, parses], [2, 2])
 })
 
 test('a result mapper replaces even falsy values and the output policy checks the last value', async t => {

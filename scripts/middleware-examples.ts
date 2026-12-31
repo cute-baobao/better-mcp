@@ -8,7 +8,7 @@ export function middlewareExamples(language: 'en' | 'zh-CN') {
   const file = language === 'en' ? 'plugins.md' : 'plugins.zh-CN.md'
   const markdown = readFileSync(join(import.meta.dirname, '..', 'docs', file), 'utf8')
   const examples = new Map<string, string>()
-  const names = ['greet.ts', 'log.ts', 'maintenance.ts']
+  const names = ['greet.ts', 'identity.ts', 'log.ts', 'maintenance.ts', 'total.ts']
   for (const block of marked.lexer(markdown)) {
     if (block.type !== 'code' || block.lang !== 'ts') continue
     const name = block.text.match(/^\/\/ ([a-z]+\.ts)\n/)?.[1]

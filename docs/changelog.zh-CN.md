@@ -2,9 +2,15 @@
 
 [English](../CHANGELOG.md) · [升级指南](./upgrade.zh-CN.md) · [版本路线图](./roadmap.zh-CN.md)
 
-[npm 上的 0.1.0](https://www.npmjs.com/package/@redbao/better-mcp/v/0.1.0) · [发布验收](https://github.com/cute-baobao/better-mcp/actions/runs/52971286356) · [性能对比](./comparison.zh-CN.md)
+## 0.1.1
+
+- 中间件可以在执行前读取校验后的入参，在 `await next()` 成功后读取返回值副本。通过 [`access`](./plugins.zh-CN.md#ctx-能拿到什么) 逐层声明所需字段，也能按需读取已验证用户和 HTTP 请求头。
+- 用 [`mapResult(value, ctx)`](./plugins.zh-CN.md#读取入参和改写返回值) 在输出限制和序列化之前改写成功值。本地 TypeScript 调用会推导新的返回类型，旧中间件保留 `next(): Promise<void>`。
+- 中英文插件教程提供五个可运行示例，包括加法工具和带认证的 HTTP 调用。打包测试会安装实际压缩包，编译并运行这些示例。
 
 ## 0.1.0
+
+[npm 上的 0.1.0](https://www.npmjs.com/package/@redbao/better-mcp/v/0.1.0) · [发布验收](https://github.com/cute-baobao/better-mcp/actions/runs/52971286356) · [性能对比](./comparison.zh-CN.md)
 
 - 明确 [0.1.x 兼容策略和升级步骤](./upgrade.zh-CN.md)。保留 0.0.4 的所有公开入口。如果应用用新增选项的同名字段存放自定义元数据，请将这些值移到工具定义之外。运行时代码和类型声明文件与 0.0.9 一致。
 - 在 CI 中跟踪[公共 API](./api-0.1.json)。使用打好的压缩包，分别演练从 0.0.4 升级本地、Hono + Better Auth 和 stdio 项目。推送版本标签时上传升级报告和 HTTP 基准趋势数据。

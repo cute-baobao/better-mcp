@@ -63,6 +63,8 @@ function verifyMiddlewareExamples() {
   }
   checkOutput('log.ts', 'pong', 'before ping\nafter ping')
   checkOutput('greet.ts', 'Hello Ada', 'greet en Hello')
+  checkOutput('total.ts', '{"total":42}', 'input 24 18\nresult 42')
+  checkOutput('identity.ts', '{"name":"Ada","team":"blue","language":"zh"}')
   // Exercise the HTTP column of the walkthrough against the same tool, without a fixed port.
   const greet = examples.get('greet.ts')!
   const local = "console.log(await mcp.call('greet', { name: 'Ada' }))"
@@ -79,7 +81,7 @@ function verifyMiddlewareExamples() {
   `))
   checkOutput('greet-http.ts', '你好 Ada', 'greet zh 你好')
   checkOutput('maintenance.ts', '{"revision":1,"writes":1,"code":"TOOL_REJECTED"}')
-  console.log('Verified logs, local and HTTP context fields and write rejection in both middleware guides.')
+  console.log('Verified both middleware guides, including parsed input, mapped output and authenticated HTTP.')
   return [...examples.keys()]
 }
 

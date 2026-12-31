@@ -72,13 +72,19 @@ const counters = defineMcp({
 
 JSON mode also accepts `application/json`, `*/*` or a missing Accept header for legacy POSTs. A successful batch stays an array even with one reply. Notifications can return an empty 202. Check the status before reading JSON. Modern requests still need matching protocol headers and a valid envelope. Use the default for progress updates.
 
+### Read and change a tool result
+
+In 0.1.1, add `access: ['input', 'result']` to a [middleware layer](./docs/plugins.md#read-arguments-and-change-a-result). In `handle(ctx, next)`, read the validated `ctx.input` before `await next()` and the successful `ctx.result` afterwards. Add `mapResult(value) { return { total: value } }` to turn `42` into `{ total: 42 }`. Without a mapper the result passes through unchanged.
+
+Only opt into [verified user data and HTTP headers](./docs/plugins.md#read-a-verified-user-and-the-http-request) in trusted layers. Keep credentials out of logs.
+
 ### Optional extensions
 
 Use [middleware](./docs/plugins.md) for tracing or rejection and [execution limits](./docs/guide.md#execution-limits) to bound work. For a Fetch-only runtime see the [Edge entry](./docs/edge.md). Check the [0.1.x compatibility matrix](./docs/upgrade.md#compatibility-matrix) before adopting a new runtime.
 
 ## Results and errors
 
-Local calls return the original value or reject. Over MCP, JSON objects produce both text and `structuredContent`. Arrays use `{ items: [...] }`. Scalars produce text and `undefined` produces empty content. Validation reports field errors. Execution and serialization failures hide internal details.
+Local calls return the final value after middleware or reject. Over MCP, JSON objects produce both text and `structuredContent`. Arrays use `{ items: [...] }`. Scalars produce text and `undefined` produces empty content. Validation reports field errors. Execution and serialization failures hide internal details.
 
 ## For coding agents and CI
 

@@ -7,11 +7,11 @@ const request = defineMiddleware({
   handle: async (ctx, next) => {
     const name: string = ctx.tool
     const id: string = ctx.invocationId
-    // @ts-expect-error no raw request is exposed to middleware
+    // @ts-expect-error this layer did not request HTTP metadata
     ctx.request
-    // @ts-expect-error the verified user object stays out of middleware
+    // @ts-expect-error this layer did not request the verified user
     ctx.user
-    // @ts-expect-error parsed arguments go directly to execute
+    // @ts-expect-error this layer did not request parsed arguments
     ctx.input
     // @ts-expect-error the tool result is not middleware metadata
     ctx.result
@@ -82,7 +82,7 @@ defineMcp({
 })
 // @ts-expect-error middleware is a list
 defineMcp({ name: 'bad', middleware: request, tools: {} })
-// @ts-expect-error middleware cannot replace a typed result
+// @ts-expect-error handle cannot replace a result, use mapResult instead
 defineMiddleware({ handle: async () => ({ something: 123 }) })
 
 const calculate = defineMiddleware({

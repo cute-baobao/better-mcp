@@ -2,9 +2,15 @@
 
 [简体中文](./docs/changelog.zh-CN.md) · [Upgrade](./docs/upgrade.md) · [Roadmap](./docs/roadmap.md)
 
-[0.1.0 on npm](https://www.npmjs.com/package/@redbao/better-mcp/v/0.1.0) · [Release checks](https://github.com/cute-baobao/better-mcp/actions/runs/52971286356) · [Performance comparison](./docs/comparison.md)
+## 0.1.1
+
+- Read validated arguments before execution and a copy of the successful result after `await next()`. Each layer opts in separately with [`access`](./docs/plugins.md#what-is-in-ctx). Verified user data and HTTP request headers are also opt-in.
+- Use [`mapResult(value, ctx)`](./docs/plugins.md#read-arguments-and-change-a-result) to transform a successful result before output limits and serialization. Local TypeScript calls infer the mapped type. Existing handlers keep `next(): Promise<void>`.
+- Run five examples in both plugin guides, including a calculator and an authenticated HTTP call. The package tests compile and run them against the packed library.
 
 ## 0.1.0
+
+[0.1.0 on npm](https://www.npmjs.com/package/@redbao/better-mcp/v/0.1.0) · [Release checks](https://github.com/cute-baobao/better-mcp/actions/runs/52971286356) · [Performance comparison](./docs/comparison.md)
 
 - Define the [0.1.x compatibility policy and upgrade path](docs/upgrade.md). All 0.0.4 public entries remain. Applications using the new option names for custom metadata should move those values out of tool definitions. Runtime and declaration files remain unchanged from 0.0.9.
 - Track the [public API](docs/api-0.1.json) in CI. Rehearse local, Hono + Better Auth and stdio upgrades from 0.0.4 against the packed archive. Tag pushes upload an upgrade report and an HTTP benchmark trend.

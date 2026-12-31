@@ -2,7 +2,7 @@
 
 [Guide](./guide.md) · [简体中文](./plugins.zh-CN.md) · [Authentication](../examples/auth/README.md)
 
-To log every tool call or pause writes during maintenance, write a middleware object and register it in a `middleware` array. Start with `handle(ctx, next)`. Add `extend(ctx)` when you want to pass extra fields to a tool.
+To log every tool call or pause writes during maintenance, write a middleware object and register it in a `middleware` array. Start with `handle(ctx, next)`. Add `extend(ctx)` when you want to pass extra fields to a tool. To change a tool response, jump to [reading arguments and changing a result](#read-arguments-and-change-a-result).
 
 ## Log a ping call
 
@@ -46,7 +46,7 @@ pong
 
 ## What is in ctx
 
-Both `handle` and `extend` receive a `MiddlewareContext`. Here are all six fields for the local call above.
+`handle`, `extend` and `mapResult` all receive a `MiddlewareContext`. Here are the six default fields for the local call above.
 
 | Field | Type | Value or use |
 | --- | --- | --- |
@@ -57,7 +57,69 @@ Both `handle` and `extend` receive a `MiddlewareContext`. Here are all six field
 | `ctx.scopes` | `readonly string[]` | `[]` here. For a verified caller these are the granted permissions, such as `['notes:read']` |
 | `ctx.locals` | `Readonly<Record<string, unknown>>` | `{}` here. The application's `context` and any `extend` hooks that have run can supply fields for this call |
 
-**Where are the arguments and result?** Middleware has no `ctx.input`, `ctx.result`, `ctx.request` or `ctx.user`. For decisions based on validated arguments, read `input` in the tool's `execute(input, ctx)`. To work with the result, handle it before returning from `execute` or await `mcp.call` in the local caller.
+Since **0.1.1**, each plugin can select additional fields through `access`. Opt in only on the layer that needs them. Existing middleware still gets the six fields above by default.
+
+| Name in `access` | Read with | Availability |
+| --- | --- | --- |
+| `'input'` | `ctx.input` | A copy of the arguments after Zod validation, defaults and transforms. Available to `extend`, `handle` and `mapResult` |
+| `'result'` | `ctx.result` | A copy of the downstream result in `handle` after `await next()` succeeds. It is `undefined` before then |
+| `'user'` | `ctx.user` | A copy of the user verified by `auth`. Unauthenticated calls get `undefined` |
+| `'request'` | `ctx.request` | A copy of the HTTP URL, method and headers. Local and stdio calls get `undefined` |
+
+## Read arguments and change a result
+
+Keep `add` returning a number and wrap the sum in `{ total: 42 }` in middleware. Run `npm install @redbao/better-mcp@0.1.1 zod@4`, save the example as `total.ts` and run `node total.ts`.
+
+```ts
+// total.ts
+import { defineMcp, defineMiddleware } from '@redbao/better-mcp'
+import { z } from 'zod'
+
+const summarize = defineMiddleware({
+  access: ['input', 'result'],
+  async handle(ctx, next) {
+    console.error('input', ctx.input.a, ctx.input.b)
+    await next()
+    console.error('result', ctx.result)
+  },
+  mapResult(value) {
+    if (typeof value !== 'number') throw new TypeError('Expected a sum')
+    return { total: value }
+  },
+})
+
+const mcp = defineMcp({
+  name: 'calculator',
+  tools: {
+    add: {
+      input: { a: z.string().regex(/^\d+$/).transform(Number), b: z.number().default(18) },
+      middleware: [summarize],
+      execute: ({ a, b }) => a + b,
+    },
+  },
+})
+
+const answer = await mcp.call('add', { a: '24' })
+console.log(JSON.stringify(answer))
+await mcp.close()
+```
+
+```text
+input 24 18
+result 42
+{"total":42}
+```
+
+1. **Read the arguments.** The caller supplies the string `'24'`. By the time `handle` starts, `ctx.input.a` is the number `24` and `ctx.input.b` has its default value of `18`.
+2. **Read the result.** Once `await next()` completes successfully, `ctx.result` holds `42`. To observe the call without changing it, remove `mapResult` and the caller will receive the number `42`.
+3. **Change the result.** After `handle` finishes, the return value of `mapResult(value, ctx)` becomes the new result. TypeScript infers `{ total: number }` for `answer`. HTTP and stdio clients also receive the mapped value.
+
+For mapping alone, provide just `mapResult`. The framework automatically advances to the tool when there is no `handle`. The mapper receives the successful downstream value directly. `access: ['result']` is for observing a copy in `handle`. Editing that copy or returning an object from `handle` cannot replace the result.
+
+- A mapper can be async. Use `return value` to keep a value. Each of `0`, `false`, `''`, `null` and `undefined` replaces the original result. Forgetting to return a value also gives `undefined`.
+- Each layer runs `extend`, enters `handle` and runs `mapResult` on the way out. Inner mappers run first. A thrown error or a rejected call skips outer mappers. Throwing in a mapper fails the call.
+- The framework copies `ctx.input`, `ctx.user` and `ctx.result` with `structuredClone`. The input and user copies are frozen at the top level. Request only the fields you need. Values that cannot be cloned, such as functions, fail a call that requests a copy. A mapper receives the downstream value directly. Return a new object to avoid mutating shared data.
+- Reusable plugins handle different tools. Narrow individual input fields and results from `unknown` before using them. This example logs only synthetic numbers. In an application, allowlist safe fields and avoid logging raw arguments, results or complete users.
 
 ## Pass data to a tool
 
@@ -189,8 +251,8 @@ context → enter log → enter guard → save.execute → exit guard → exit l
 ```
 
 - `tools/list`, invalid inputs, failed authentication, insufficient scopes and `TOOL_BUSY` skip tool middleware. Use your web framework's route middleware to observe those HTTP requests.
-- A [tool timeout](./guide.md#execution-limits) covers `context`, middleware and execution. Work that continues after the caller times out keeps its slot until it settles.
-- Output checks run after middleware finishes. Errors, timeouts and `RESULT_TOO_LARGE` cannot undo a write. Check the state of the write before retrying.
+- A [tool timeout](./guide.md#execution-limits) covers `context`, middleware, execution and async `mapResult` hooks. Work that continues after the caller times out keeps its slot until it settles.
+- `output.text` and `output.maxBytes` apply to the final value after all middleware finishes. Errors, timeouts and `RESULT_TOO_LARGE` cannot undo a write. Check the state of the write before retrying.
 
 ## Use a built-in plugin
 
@@ -204,11 +266,73 @@ Import the functions you need from `@redbao/better-mcp/middleware`. Put each ret
 
 Run `npm run example:middleware` in the checkout to try the [complete example](../examples/middleware.ts). `audit` waits for its sink and ignores sink errors. Bound the time it can take. Use durable storage for mandatory audit logs and a shared store for cross-process quotas.
 
+## Read a verified user and the HTTP request
+
+Use `access: ['user', 'request']` to read a verified team and a request header. Save this example as `identity.ts` and run `node identity.ts`. It generates a one-time credential and calls `mcp.fetch` directly. It needs no network listener or external account.
+
+```ts
+// identity.ts
+import { defineMcp, defineMiddleware } from '@redbao/better-mcp'
+import { bearer } from '@redbao/better-mcp/auth'
+
+const token = crypto.randomUUID()
+const publicProfile = defineMiddleware({
+  access: ['user', 'request'],
+  mapResult(value, ctx) {
+    if (typeof value !== 'string') throw new TypeError('Expected a name')
+    const zh = ctx.request?.headers.get('x-locale') === 'zh'
+    return { name: value, team: ctx.user?.teamId, language: zh ? 'zh' : 'en' }
+  },
+})
+
+const mcp = defineMcp({
+  name: 'profiles',
+  http: { responseMode: 'json' },
+  auth: bearer(key => key === token
+    ? { user: { name: 'Ada', teamId: 'blue' }, scopes: ['profile:read'] }
+    : null),
+  tools: {
+    me: {
+      scopes: ['profile:read'],
+      middleware: [publicProfile],
+      execute: (_, ctx) => ctx.user.name,
+    },
+  },
+})
+
+try {
+  const response = await mcp.fetch(new Request('http://localhost/mcp', {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer ' + token,
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'x-locale': 'zh',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'me' } }),
+  }))
+  if (!response.ok) throw new Error('HTTP ' + response.status)
+  const { result } = await response.json()
+  if (result?.isError || !result?.structuredContent) throw new Error('Call failed')
+  console.log(JSON.stringify(result.structuredContent))
+} finally {
+  await mcp.close()
+}
+```
+
+```json
+{"name":"Ada","team":"blue","language":"zh"}
+```
+
+- Derive identity and permissions from server-side verification. The `x-locale` header only selects a display language. Check record ownership before writing.
+- `ctx.request` is an independent Fetch `Request` with the URL, method, headers and a cancellation signal. The transport owns the body. Read arguments from `ctx.input` even with `fetchParsed`.
+- The four optional fields are non-enumerable. Spreading `{ ...ctx }` or serializing `ctx` skips them. Reading headers explicitly can still expose credentials. Register only trusted plugins. Never log or return authorization headers, cookies or tokens.
+
 ## Authentication plugins
 
 To verify a caller, start with [Better Auth sessions or MCP OAuth](../examples/auth/README.md). To connect an existing verifier, use `defineAuth`, `apiKey` or `bearer` from `@redbao/better-mcp/auth`. Return `null` for invalid credentials.
 
-If the auth plugin has verified `user.teamId`, set `context: ({ user }) => ({ teamId: user.teamId })`. Middleware reads `ctx.locals.teamId`. The tool can access both `ctx.teamId` and `ctx.user`. Declare required permissions with tool `scopes` and check ownership of individual records in `execute`. Servers configured with `auth` only support HTTP.
+When other plugins need just the verified team ID, share that one field. Set `context: ({ user }) => ({ teamId: user.teamId })`. Middleware reads `ctx.locals.teamId`. The tool can access both `ctx.teamId` and `ctx.user`. Declare required permissions with tool `scopes` and check ownership of individual records in `execute`. Servers configured with `auth` only support HTTP.
 
 ## Test and distribute
 

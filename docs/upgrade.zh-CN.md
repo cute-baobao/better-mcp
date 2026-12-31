@@ -1,18 +1,18 @@
-# 升级到 0.1.0
+# 升级到 0.1.1
 
 [English](./upgrade.md) · [API 清单](./api-0.1.json) · [变更日志](./changelog.zh-CN.md) · [插件开发](./plugins.zh-CN.md)
 
-保留原有 Node 导入、框架路由和工具名。先替换包，验收通过后再按需启用执行限制、中间件或 Edge。[0.1.0 已在 npm 发布](https://www.npmjs.com/package/@redbao/better-mcp/v/0.1.0)。
+保留原有 Node 导入、框架路由和工具名。先替换包，验收通过后再按需启用执行限制、中间件或 Edge。[在 npm 上查看软件包](https://www.npmjs.com/package/@redbao/better-mcp)。
 
 ## 在隔离环境升级
 
 复制现有项目，使用 Node 22.18+、ESM、严格 TypeScript 和 Zod 4。保留旧包和锁文件，安装开发依赖 `mcp-test-lab@^2.1.2`。回放前先检查测试用例的副作用。只导入可信入口，CLI 会执行模块顶层代码。
 
-在 `mcp.ts` 所在目录执行以下命令，选择未占用的快照文件名。如果要用验收过的本地压缩包演练，把安装命令中的包名和版本换成 `./redbao-better-mcp-0.1.0.tgz`。
+在 `mcp.ts` 所在目录执行以下命令，选择未占用的快照文件名。如果要用验收过的本地压缩包演练，把安装命令中的包名和版本换成 `./redbao-better-mcp-0.1.1.tgz`。
 
 ```sh
 npx --no-install @redbao/better-mcp snapshot > before.json
-npm install --ignore-scripts @redbao/better-mcp@0.1.0
+npm install --ignore-scripts @redbao/better-mcp@0.1.1
 npx --no-install @redbao/better-mcp --version
 npx --no-install @redbao/better-mcp doctor
 npx --no-install @redbao/better-mcp diff before.json
@@ -20,6 +20,12 @@ npx --no-install @redbao/better-mcp cases
 ```
 
 核对 `result.version`，编译项目并运行原测试。预期 `added`、`removed`、`changed` 都是空数组。按身份分别比较工具清单。带认证的项目要用 `--url` 指向隔离的 HTTP 测试路由，通过环境提供凭据。直接调用写工具，检查匿名 401、只读 403 和零写入。授权后成功一次，撤权后再次拒绝。若需回滚，恢复上一个包版本和锁文件，执行 `npm ci` 后复跑同组用例。回滚代码不能撤销已发生的业务写入。
+
+## 从 0.1.0 升级
+
+已有的 `handle` 和 `extend` 默认收到的字段不变，`next()` 仍返回 `Promise<void>`。如果原来用中间件对象的 `access` 或 `mapResult` 字段保存自定义元数据，升级前请把它们移到别处。
+
+各层可按需申请[校验后的入参和返回值副本](./plugins.zh-CN.md#读取入参和改写返回值)，相应数据需要能用 `structuredClone` 复制。需要改写成功值时再加 `mapResult`。添加后请复查本地返回类型、HTTP 和 stdio 结果以及输出限制。映射失败无法撤销此前已完成的写入。
 
 ## 与 0.0.4 的差异
 
@@ -31,7 +37,7 @@ npx --no-install @redbao/better-mcp cases
 | 工具定义 | `timeout`、`concurrency`、`output` 和 `middleware` 均为可选。库现在会读取这些字段。若原来用同名字段保存自定义元数据，请移到单独的应用对象。详见[执行限制](./guide.zh-CN.md#工具执行限制)。 |
 | 错误 | 本地读取 `ToolError.code`。协议返回 `isError: true` 和文本错误码。`TOOL_TIMEOUT` 表示停止等待，`TOOL_BUSY` 表示名额已满，`TOOL_REJECTED` 表示中间件拒绝，`RESULT_TOO_LARGE` 表示结果超限。重试前核对实际写入状态。 |
 | CLI | 保留原有 8 条命令和 `better-mcp` 可执行名称。增加 `doctor`、`validate`、`explain`、`export` 和 `generate cases`。字段见[使用指南](./guide.zh-CN.md)。生成的草稿需人工审阅。 |
-| 从 0.0.9 升级 | 公开 API 和运行时行为保持一致。0.1.0 升级演练会比对两个安装包中的全部 JavaScript 和声明文件。 |
+| 0.0.9 到 0.1.0 | 公开 API 和运行时行为保持一致。0.1.0 升级演练会比对两个安装包中的全部 JavaScript 和声明文件。 |
 
 如果原来用 `output` 保存展示偏好，可以将其移到工具定义之外。
 

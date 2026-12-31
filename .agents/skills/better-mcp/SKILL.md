@@ -20,6 +20,15 @@ and print one JSON document.
   transforms with raw values. On servers without auth, use `mcp.call` to inspect exceptions.
 - For Hono use `app.all('/mcp', toHonoHandler(mcp))` from `@redbao/better-mcp/hono`.
 
+## Tool middleware
+
+Use `defineMiddleware` per tool or globally. In 0.1.1+ declare only the fields a layer
+needs in `access`. Read parsed `ctx.input` before `await next()` and the successful
+`ctx.result` snapshot afterwards. `next()` still resolves to void. Use `mapResult(value, ctx)`
+to replace a successful value. Return the original value to keep it. Check the final
+local and wire result and a failed call. Only request `user` or `request` in trusted
+layers. Keep arguments, results, identity and headers out of logs.
+
 ## Authenticated HTTP
 
 Use `auth: betterAuth(auth)` from `@redbao/better-mcp/better-auth` for existing sessions.

@@ -69,18 +69,23 @@ await mcp.close()
 
 ## defineMiddleware
 
-`defineMiddleware({ handle, extend })` preserves the middleware's type. Supply at least one of the two functions. Register the returned object in the server's `middleware` array or in a single tool's `middleware` array.
+`defineMiddleware({ access, extend, handle, mapResult })` preserves the middleware’s type. Provide at least one callback. `access` is optional. Register the returned object in the server's `middleware` array or in a single tool's `middleware` array.
 
 | Callback | When to use it |
 | --- | --- |
 | `handle(ctx, next)` | Call `await next()` once to run and wait for the next layer, or return early to reject with `TOOL_REJECTED`. The type of `next` is `() => Promise<void>`. |
 | `extend(ctx)` | Return a plain object or a promise of one. The current `handle` and later middleware read its fields in `ctx.locals`. Tools read them directly on `ctx`. |
+| `mapResult(value, ctx)` | Return the new success value or a promise for it. Runs after this layer’s `handle`, from inner to outer, before output limits and encoding. Even `undefined` replaces the value. Return `value` to keep it. |
 
-Both callbacks receive a `MiddlewareContext` with `tool`, `invocationId`, `signal`, `authenticated`, `scopes` and `locals`. Access parsed arguments in `execute(input, ctx)`. See the [field reference](./plugins.md#what-is-in-ctx) and [passing data to a tool](./plugins.md#pass-data-to-a-tool).
+`MiddlewareContext` always provides `tool`, `invocationId`, `signal`, `authenticated`, `scopes` and `locals`. Each layer can opt into [additional fields](./plugins.md#what-is-in-ctx).
+
+- `access: ['input', 'result']` exposes validated arguments in `ctx.input` and the downstream result in `handle` as `ctx.result` after `await next()` succeeds. [Read arguments and change a result](./plugins.md#read-arguments-and-change-a-result) shows a full example.
+- `access: ['user', 'request']` exposes the [verified user and HTTP request](./plugins.md#read-a-verified-user-and-the-http-request) when available. The request has independent headers and no body. Keep credentials out of logs.
+- Input, user and result snapshots use `structuredClone`. `mapResult` takes the successful value directly as `unknown`, even without `access`. Narrow it before use. Failures skip subsequent mappers.
 
 ## mcp.call
 
-`await mcp.call(name, input?)` validates the input locally and returns the original JavaScript value. TypeScript checks the name and arguments. Omit the input when the tool accepts an empty object. With `output` configured, the result must also pass the serialization and size checks.
+`await mcp.call(name, input?)` validates the input locally and returns the final JavaScript value after any `mapResult` callbacks. TypeScript checks the name and arguments and infers the outermost mapper’s return type. Omit the input when the tool accepts an empty object. With `output` configured, the result must also pass the serialization and size checks.
 
 ```ts
 import { mcp } from './hello.ts'

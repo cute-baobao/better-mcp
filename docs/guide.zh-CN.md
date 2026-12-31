@@ -171,15 +171,15 @@ const mcp = defineMcp({
 
 三项限制均可选，旧项目无需迁移。数值必须是正整数，配置错误会在注册时抛出。
 
-- `timeout` 的单位为毫秒，最大为 2,147,483,647。从鉴权和参数校验通过、获得执行名额后开始计时，包含上下文初始化与工具执行，不含序列化和网络写入。超时会中止工具的 signal 并返回 `TOOL_TIMEOUT`。把 signal 传给下游操作。定时器无法打断同步阻塞代码，也无法回滚已完成的写入。
+- `timeout` 的单位为毫秒，最大为 2,147,483,647。从鉴权和参数校验通过、获得执行名额后开始计时，包含上下文初始化、中间件、工具执行和异步结果映射，不含序列化和网络写入。超时会中止工具的 signal 并返回 `TOOL_TIMEOUT`。把 signal 传给下游操作。定时器无法打断同步阻塞代码，也无法回滚已完成的写入。
 - `concurrency` 按单个服务实例、单个工具计数。超出并发立即返回 `TOOL_BUSY`。取消或超时后，底层任务退出才释放名额。多进程或多个实例各自计数。
 - `output.maxBytes` 按整个成功结果经 JSON.stringify 后的 UTF-8 字节数计算，包括 content 和 structuredContent，不含协议外层、额外元数据及传输封装。`output.text` 可以是字符串或同步摘要函数，只替换文本部分。超限返回 `RESULT_TOO_LARGE`，不截断。该选项限制响应大小，执行和序列化时仍会占用内存。
 
-本地调用失败时抛出带 `code` 的 `ToolError`。开启结果限制后，本地也执行序列化检查，成功仍返回原值。HTTP 与 stdio 统一返回 `isError: true`，文本内容为相同错误码。客户端取消与关闭服务沿用原有传输行为。
+本地调用失败时抛出带 `code` 的 `ToolError`。开启结果限制后，本地也执行序列化检查，成功时返回中间件处理后的最终值。HTTP 与 stdio 统一返回 `isError: true`，文本内容为相同错误码。客户端取消与关闭服务沿用原有传输行为。
 
 ### 中间件
 
-第一次写中间件，可以从[给 ping 打日志](./plugins.zh-CN.md#给-ping-加两行日志)开始。`handle(ctx, next)` 控制是否放行，`extend(ctx)` 给工具添加字段。详见[中间件能读取的六个字段](./plugins.zh-CN.md#ctx-能拿到什么)。
+第一次写中间件，可以从[给 ping 打日志](./plugins.zh-CN.md#给-ping-加两行日志)开始。`handle(ctx, next)` 控制是否放行，`extend(ctx)` 给工具添加字段。用 `mapResult(value, ctx)` [改写成功返回值](./plugins.zh-CN.md#读取入参和改写返回值)。
 
 下面把内置插件和自定义中间件组合起来。所有工具共用追踪和审计，只有 `read` 使用限流和计时。
 
@@ -210,8 +210,10 @@ const mcp = defineMcp({
 先完成鉴权、权限与输入校验，再取得执行名额、启动超时计时并创建应用上下文。进入顺序为全局中间件、工具中间件、执行函数，退出时顺序相反。用 `try/finally` 清理异常和协作取消。全部退出后再编码结果。
 
 - `extend` 返回普通对象，执行函数可直接读取注入的字段。不同层使用不同字段名。框架忽略对 `user`、`scopes`、`request`、`signal` 的覆盖，普通字段重名会拒绝本次调用。用 `defineMiddleware` 保留字段类型，全局列表建议写在 `tools` 前面。
-- 在 `handle` 中调用一次 `await next()`。直接返回会以 `TOOL_REJECTED` 拒绝执行，重复或迟到的调用会抛错。中间件不能替换成功返回值。漏写 await 时，执行名额仍会保留到实际工作结束。
-- 中间件仅收到工具名、新生成的调用 ID、signal、认证标记、scopes 以及显式提供的字段浅只读快照 `locals`。这些字段中不要放凭据。只加载可信的应用代码。
+- 在 `handle` 中调用一次 `await next()`。直接返回会以 `TOOL_REJECTED` 拒绝执行，重复或迟到的调用会抛错。漏写 await 时，执行名额仍会保留到实际工作结束。
+- 中间件默认收到工具名、新生成的调用 ID、signal、认证标记、scopes 和浅只读的 `locals` 快照。这些字段中不要放凭据。
+- 用 `access: ['input', 'result']` 读取校验后的入参，在 `await next()` 成功后读取结果副本。仅为需要[已验证用户或 HTTP 请求头](./plugins.zh-CN.md#读取用户和-http-请求)的可信插件添加 `'user'` 或 `'request'`。
+- `mapResult` 直接接收下游成功值，由内向外依次改写。输出限制检查的是最终结果。
 - 可选入口 `/middleware` 无监控 SDK 依赖。`trace()` 注入 `ctx.traceId`。`audit(sink)` 在执行结束时仅记录工具、调用 ID、认证标记、耗时及执行状态，写入异常会被忽略。需要持久审计时请单独接入可靠存储。`rateLimit` 的同一插件实例共享固定窗口，进程之间独立计数。
 
 运行 `npm run example:middleware` 可查看[示例](../examples/middleware.ts)首次执行成功、第二次被拒绝的结果。日志发往 stderr。
@@ -220,7 +222,7 @@ const mcp = defineMcp({
 
 | 用法 | 行为 |
 | --- | --- |
-| `await mcp.call(name, input?)` | 本地校验并返回原始值，失败时抛出原始异常 |
+| `await mcp.call(name, input?)` | 本地校验并返回中间件处理后的最终值，失败时抛出原始异常 |
 | `mcp.fetch(request)` | 接收标准 `Request`，返回 `Promise<Response>`，可直接导出为路由 |
 | `mcp.fetchParsed(request, payload)` | 复用中间件已读出的 JSON，执行相同的 HTTP 检查 |
 | `await mcp.listen(3000)` | 监听 `127.0.0.1` 的 `/mcp` 路径。传入 `0` 自动选端口，通过 `mcp.url` 获取完整地址 |

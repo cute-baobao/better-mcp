@@ -72,13 +72,19 @@ const counters = defineMcp({
 
 旧版 POST 在 JSON 模式下也接受 `application/json`、`*/*` 或缺省的 Accept 头。批量请求即使只有一条回复也保留数组。通知可能返回空的 202，读取 JSON 前先检查状态码。现代协议仍需有效的元数据和匹配的请求头。需要中途进度通知时使用默认模式。
 
+### 读取入参和改写返回值
+
+从 0.1.1 起，在[中间件](./docs/plugins.zh-CN.md#读取入参和改写返回值)里声明 `access: ['input', 'result']`。进入 `handle(ctx, next)` 先用 `ctx.input` 读校验后的入参，等 `await next()` 成功后用 `ctx.result` 读结果。加上 `mapResult(value) { return { total: value } }` 就能把 `42` 改成 `{ total: 42 }`。省略映射函数会保留原值。
+
+只给可信的中间件开通[已验证用户和 HTTP 请求头](./docs/plugins.zh-CN.md#读取用户和-http-请求)，避免把凭据写入日志。
+
 ### 可选扩展
 
 用[中间件](./docs/plugins.zh-CN.md)做追踪和调用拦截，用[执行限制](./docs/guide.zh-CN.md#工具执行限制)控制资源。只需要 Fetch 的运行时可以选用 [Edge 入口](./docs/edge.zh-CN.md)。更换运行时前先核对 [0.1.x 兼容性矩阵](./docs/upgrade.zh-CN.md#兼容性矩阵)。
 
 ## 返回值与错误
 
-本地调用保留原始值和异常。通过 MCP 返回对象时，结果同时包含文本与 `structuredContent`。数组会包装为 `{ items: [...] }`，标量返回文本，`undefined` 返回空内容。输入校验会提示出错字段，执行和序列化错误会隐藏内部细节。
+本地调用成功时返回中间件处理后的最终值，失败时抛出异常。通过 MCP 返回对象时，结果同时包含文本与 `structuredContent`。数组会包装为 `{ items: [...] }`，标量返回文本，`undefined` 返回空内容。输入校验会提示出错字段，执行和序列化错误会隐藏内部细节。
 
 ## 给编码 Agent 和 CI
 

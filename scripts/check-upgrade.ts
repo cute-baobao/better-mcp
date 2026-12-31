@@ -205,6 +205,9 @@ function quickStart(language: 'en' | 'zh-CN') {
   assert.match(p.node('migrate.ts'), /saved: true, view: 'compact'/)
   const custom = JSON.parse(p.node('maintenance.ts'))
   assert.deepEqual(custom, { revision: 1, writes: 1, code: 'TOOL_REJECTED' })
+  const mapped = JSON.parse(p.node('total.ts'))
+  assert.deepEqual(mapped, { total: 42 })
+  assert.deepEqual(JSON.parse(p.node('identity.ts')), { name: 'Ada', team: 'blue', language: 'zh' })
   assert.match(p.node('start.ts'), /^http:\/\/127\.0\.0\.1:\d+\/mcp\s*$/)
   assert.equal(p.cli('inspect').result.tools.length, 2)
   assert.equal(p.cli('call', 'add', '--args', '{"a":24,"b":18}').result.content[0].text, '42')
@@ -213,7 +216,7 @@ function quickStart(language: 'en' | 'zh-CN') {
   const demo = JSON.parse(p.node('middleware.ts'))
   assert.equal(demo.first.count, 42)
   assert.equal(demo.second, 'TOOL_REJECTED')
-  return { language, add: 5, lab: 42, secondCall: demo.second, custom }
+  return { language, add: 5, lab: 42, secondCall: demo.second, custom, mapped }
 }
 
 try {

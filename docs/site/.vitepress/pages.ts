@@ -71,8 +71,8 @@ export const sections: { title: Localized; items: Page[] }[] = [
         source: 'docs/plugins',
         title: ['Middleware & plugins', '中间件与插件'],
         description: [
-          'Write tool middleware with defineMiddleware. Inspect ctx, use next(), add fields with extend and block writes in three runnable TypeScript examples.',
-          '用三个可运行的 TypeScript 示例学习 better-mcp 工具中间件。查看 ctx 的六个字段，学习如何用 next() 放行、用 extend 传递数据，以及怎样拒绝写入。',
+          'Write better-mcp middleware in TypeScript. Read validated inputs and verified users, inspect results and change tool output with mapResult.',
+          '用五个可运行的 TypeScript 示例学习 better-mcp 工具中间件。读取入参、用户与 HTTP 请求，用 mapResult 改写返回值，或在写入前拒绝调用。',
         ],
       },
       {

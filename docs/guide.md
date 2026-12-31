@@ -171,15 +171,15 @@ const mcp = defineMcp({
 
 All limits are opt-in. No migration is needed. Use positive integers. Invalid configuration fails at registration.
 
-- `timeout` runs in milliseconds after authorization and input parsing. It includes context setup and execution, up to 2,147,483,647 ms. It does not cover serialization or network writes. A timeout aborts the tool signal and returns `TOOL_TIMEOUT`. Pass the signal to downstream operations. A timer cannot interrupt blocking JavaScript or roll back a write.
+- `timeout` runs in milliseconds after authorization and input parsing. It includes context setup, middleware, tool execution and asynchronous result mapping, up to 2,147,483,647 ms. It does not cover serialization or network writes. A timeout aborts the tool signal and returns `TOOL_TIMEOUT`. Pass the signal to downstream operations. A timer cannot interrupt blocking JavaScript or roll back a write.
 - `concurrency` limits running work per tool on one server instance. Calls beyond the limit immediately fail with `TOOL_BUSY`. A cancelled or timed-out task still occupies its slot until the underlying work settles. Multiple workers have separate budgets.
 - `output.maxBytes` counts the UTF-8 bytes of JSON.stringify on the entire success result, including content and structuredContent, before the protocol envelope, metadata and framing. `output.text` can be a string or synchronous summary function. It replaces only the text. Values over the budget return `RESULT_TOO_LARGE` without truncation. Execution and serialization can still use more memory than the response limit.
 
-Local calls throw `ToolError` with a stable `code` and still return the original value on success. With output limits they also perform the wire serialization check. HTTP and stdio return `isError: true` and the same code as a text block. Client cancellation and server shutdown retain the normal transport behavior.
+Local calls throw `ToolError` with a stable `code` and return the final mapped value on success. With output limits they also perform the wire serialization check. HTTP and stdio return `isError: true` and the same code as a text block. Client cancellation and server shutdown retain the normal transport behavior.
 
 ### Middleware
 
-Start by [logging a ping call](./plugins.md#log-a-ping-call). Use `handle(ctx, next)` to control execution and `extend(ctx)` to add fields for the tool. See [all six middleware fields](./plugins.md#what-is-in-ctx).
+Start by [logging a ping call](./plugins.md#log-a-ping-call). Use `handle(ctx, next)` to control execution and `extend(ctx)` to add fields for the tool. Use `mapResult(value, ctx)` to [change a successful result](./plugins.md#read-arguments-and-change-a-result).
 
 Here we combine built-in and custom middleware. Every tool gets tracing and auditing. Only `read` gets the rate limit and timer.
 
@@ -210,8 +210,10 @@ const mcp = defineMcp({
 Authentication, scopes and input checks run first. A tool then acquires its execution slot, starts its deadline and builds the application context. Global middleware wraps tool middleware, which wraps execution. Use `try/finally` to unwind on failures and cooperative cancellation. The result is encoded after the chain finishes.
 
 - Return a plain object from `extend` to add fields to the executor. Use distinct field names. The framework ignores attempts to set `user`, `scopes`, `request` or `signal` and rejects colliding application fields. Use `defineMiddleware` to keep inferred types and put the global list before `tools`.
-- Call `await next()` once in `handle`. Returning without calling it rejects the tool with `TOOL_REJECTED`. A second or late call throws. Middleware cannot replace the typed success value. A detached call still holds its slot while the tool runs.
-- Middleware sees the tool name, generated invocation ID, signal, authentication flag, scopes and a shallow read-only `locals` snapshot of explicitly supplied fields. Keep secrets out of these fields. Extensions and middleware are trusted application code.
+- Call `await next()` once in `handle`. Returning without calling it rejects the tool with `TOOL_REJECTED`. A second or late call throws. A detached call still holds its slot while the tool runs.
+- By default middleware sees the tool name, generated invocation ID, signal, authentication flag, scopes and a shallow read-only `locals` snapshot. Keep secrets out of these fields.
+- Use `access: ['input', 'result']` for validated arguments and a snapshot of the successful result after `await next()`. Add `'user'` or `'request'` only to trusted layers that need [verified user data or HTTP headers](./plugins.md#read-a-verified-user-and-the-http-request).
+- `mapResult` receives the downstream value directly. Mappers run from inner to outer on success. Output limits apply to the final value.
 - The optional `/middleware` helpers use no monitoring SDK. `trace()` injects `ctx.traceId`. `audit(sink)` emits only the tool, invocation ID, authenticated flag, duration and execution outcome. It runs on completion and ignores sink errors. Use a separate durable audit mechanism when required. `rateLimit` shares one fixed window across uses of that plugin instance. Each process has independent state.
 
 Run `npm run example:middleware` to see [the demo](../examples/middleware.ts) accept one call and reject the next. The log goes to stderr.
@@ -220,7 +222,7 @@ Run `npm run example:middleware` to see [the demo](../examples/middleware.ts) ac
 
 | Entry point | Behavior |
 | --- | --- |
-| `await mcp.call(name, input?)` | Validates locally and returns the original value. Errors reject the promise. |
+| `await mcp.call(name, input?)` | Validates locally and returns the final value after middleware. Errors reject the promise. |
 | `mcp.fetch(request)` | Accepts a web `Request` and returns a `Promise<Response>`. Safe to pass as a detached function. |
 | `mcp.fetchParsed(request, payload)` | Uses JSON already read by middleware, with the same HTTP checks. |
 | `await mcp.listen(3000)` | Serves `/mcp` on `127.0.0.1`. Use port `0` and read `mcp.url` for an available port. |

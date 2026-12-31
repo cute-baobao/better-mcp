@@ -69,18 +69,23 @@ await mcp.close()
 
 ## defineMiddleware
 
-`defineMiddleware({ handle, extend })` 保留中间件的类型，至少提供一个函数。把返回的对象放进服务的 `middleware` 数组，或只放到指定工具的 `middleware` 数组里。
+`defineMiddleware({ access, extend, handle, mapResult })` 保留中间件的类型。至少提供一个回调，`access` 可选。把返回的对象放进服务的 `middleware` 数组，或只放到指定工具的 `middleware` 数组里。
 
 | 回调 | 何时使用 |
 | --- | --- |
 | `handle(ctx, next)` | 调用一次 `await next()` 放行并等待下一层，或直接返回让调用以 `TOOL_REJECTED` 失败。`next` 的类型是 `() => Promise<void>`。 |
 | `extend(ctx)` | 返回普通对象或解析为普通对象的 Promise。新增字段在本层 `handle` 和后续中间件的 `ctx.locals` 中可读，工具直接从 `ctx` 读取，例如 `ctx.greeting`。 |
+| `mapResult(value, ctx)` | 返回新的成功值或解析为该值的 Promise。本层 `handle` 结束后执行，内层先改、外层后改，最后才检查输出限制并编码。返回 `undefined` 也会替换结果。要保留原值，请写 `return value`。 |
 
-两个回调都接收 `MiddlewareContext`，包含 `tool`、`invocationId`、`signal`、`authenticated`、`scopes` 和 `locals`。在 `execute(input, ctx)` 中使用校验后的参数。参见[字段说明](./plugins.zh-CN.md#ctx-能拿到什么)和[传递自定义数据](./plugins.zh-CN.md#把数据传给工具)。
+`MiddlewareContext` 默认提供 `tool`、`invocationId`、`signal`、`authenticated`、`scopes` 和 `locals`。各层可按需选择[额外字段](./plugins.zh-CN.md#ctx-能拿到什么)。
+
+- `access: ['input', 'result']` 让你用 `ctx.input` 读取校验后的入参，在 `handle` 中等 `await next()` 成功后用 `ctx.result` 读取下游结果。参见[读取入参和改写返回值](./plugins.zh-CN.md#读取入参和改写返回值)。
+- `access: ['user', 'request']` 可在有相应数据时[读取用户和 HTTP 请求](./plugins.zh-CN.md#读取用户和-http-请求)。请求头是独立副本，请求体为空。不要把凭据写入日志。
+- 入参、用户和结果快照通过 `structuredClone` 复制。即使省略 `access`，`mapResult` 也直接接收下游成功值，类型为 `unknown`，使用前请检查类型。调用失败时会跳过后续映射。
 
 ## mcp.call
 
-`await mcp.call(name, input?)` 在本地校验输入，返回原始 JavaScript 值。TypeScript 会检查工具名和参数。工具接受空对象时，可以省略输入。配置了 `output` 时，本地结果也要通过序列化和大小检查。
+`await mcp.call(name, input?)` 在本地校验输入，返回经过各层 `mapResult` 处理的最终 JavaScript 值。TypeScript 会检查工具名和参数，并推导最外层映射函数的返回类型。工具接受空对象时，可以省略输入。配置了 `output` 时，本地结果也要通过序列化和大小检查。
 
 ```ts
 import { mcp } from './hello.ts'

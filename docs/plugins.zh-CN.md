@@ -2,7 +2,7 @@
 
 [使用指南](./guide.zh-CN.md) · [English](./plugins.md) · [认证接入](../examples/auth/README.zh-CN.md)
 
-想给每个工具打日志，或在维护期间暂停写入？把这段逻辑写成一个中间件，注册到 `middleware` 数组里。先学会 `handle(ctx, next)` 就够了。需要给工具添加字段时，再用 `extend(ctx)`。
+想给每个工具打日志，或在维护期间暂停写入？把这段逻辑写成一个中间件，注册到 `middleware` 数组里。先学会 `handle(ctx, next)` 就够了。需要给工具添加字段时，再用 `extend(ctx)`。想修改工具的返回值，直接看[读取入参和改写返回值](#读取入参和改写返回值)。
 
 ## 给 ping 加两行日志
 
@@ -46,7 +46,7 @@ pong
 
 ## ctx 能拿到什么
 
-`handle` 和 `extend` 都接收 `MiddlewareContext`。以刚才的本地调用为例，框架提供六个字段。
+`handle`、`extend` 和 `mapResult` 都能读取 `MiddlewareContext`。以刚才的本地调用为例，框架默认提供六个字段。
 
 | 字段 | 类型 | 在这次调用里能读到什么 |
 | --- | --- | --- |
@@ -57,7 +57,69 @@ pong
 | `ctx.scopes` | `readonly string[]` | `[]`。认证后是调用方获授的权限，例如 `['notes:read']` |
 | `ctx.locals` | `Readonly<Record<string, unknown>>` | `{}`。应用的 `context` 和已运行的 `extend` 可以为本次调用添加字段 |
 
-**参数和结果在哪里？** 当前中间件没有 `ctx.input`、`ctx.result`、`ctx.request` 或 `ctx.user`。需要按参数做判断时，在工具的 `execute(input, ctx)` 中读取已校验的 `input`。需要处理返回值时，在 `execute` 返回前处理，或在本地调用方等待 `mcp.call`。
+从 **0.1.1** 开始，每个插件可以用 `access` 选择额外数据。只给确实需要它的那一层开通。默认仍然只有上面的六个字段。
+
+| 加到 `access` 的名字 | 读取方式 | 何时可用 |
+| --- | --- | --- |
+| `'input'` | `ctx.input` | `extend`、`handle`、`mapResult` 可以读取经过 Zod 校验、默认值填充和转换后的参数副本 |
+| `'result'` | `ctx.result` | 在 `handle` 里等待 `await next()` 成功后，读取下游返回值的副本。之前是 `undefined` |
+| `'user'` | `ctx.user` | 通过 `auth` 验证的用户数据副本。未认证时为 `undefined` |
+| `'request'` | `ctx.request` | HTTP 的 URL、方法和请求头副本。本地调用和 stdio 为 `undefined` |
+
+## 读取入参和改写返回值
+
+让 `add` 继续返回数字，在中间件里把结果包装成 `{ total: 42 }`。安装 `npm install @redbao/better-mcp@0.1.1 zod@4`，把示例保存为 `total.ts`，执行 `node total.ts`。
+
+```ts
+// total.ts
+import { defineMcp, defineMiddleware } from '@redbao/better-mcp'
+import { z } from 'zod'
+
+const summarize = defineMiddleware({
+  access: ['input', 'result'],
+  async handle(ctx, next) {
+    console.error('input', ctx.input.a, ctx.input.b)
+    await next()
+    console.error('result', ctx.result)
+  },
+  mapResult(value) {
+    if (typeof value !== 'number') throw new TypeError('Expected a sum')
+    return { total: value }
+  },
+})
+
+const mcp = defineMcp({
+  name: 'calculator',
+  tools: {
+    add: {
+      input: { a: z.string().regex(/^\d+$/).transform(Number), b: z.number().default(18) },
+      middleware: [summarize],
+      execute: ({ a, b }) => a + b,
+    },
+  },
+})
+
+const answer = await mcp.call('add', { a: '24' })
+console.log(JSON.stringify(answer))
+await mcp.close()
+```
+
+```text
+input 24 18
+result 42
+{"total":42}
+```
+
+1. **读入参**。调用方只传了字符串 `'24'`。进入 `handle` 时，`ctx.input.a` 已是数字 `24`，`ctx.input.b` 已填入默认值 `18`。
+2. **读结果**。`await next()` 等待工具和内层中间件成功完成。这时 `ctx.result` 是 `42`。如果只想观察，删掉 `mapResult`，调用方就会收到数字 `42`。
+3. **改结果**。`handle` 结束后，`mapResult(value, ctx)` 的返回值成为新结果。TypeScript 会把 `answer` 推导为 `{ total: number }`。HTTP 和 stdio 客户端也会收到改写后的结果。
+
+只需要改写时，保留 `mapResult` 一个函数就够了。它直接接收下游成功值，省略 `handle` 时框架自动放行。`access: ['result']` 专门用于让 `handle` 观察副本。修改副本或从 `handle` 返回一个对象都不能替换结果。
+
+- `mapResult` 可以是异步函数。想保持原值就写 `return value`。返回 `0`、`false`、空字符串、`null`、`undefined` 都会替换原值。漏写 `return` 也会得到 `undefined`。
+- 每层先执行 `extend`，再进入 `handle`，退出该层时才执行 `mapResult`。内层先改，外层后改。工具报错或被拒绝时，外层的 `mapResult` 不会执行。映射本身抛错也会让调用失败。
+- `ctx.input`、`ctx.user` 和 `ctx.result` 通过 `structuredClone` 复制，输入和用户副本顶层只读。只在需要时申请这些字段。含有函数等不可复制值时，申请副本会让调用失败。`mapResult` 直接收到下游值，建议返回新对象，避免原地改动共享数据。
+- 插件能处理多种工具，输入字段和结果的类型是 `unknown`，使用前要检查类型。示例只打印演示数字。真实业务请挑选允许记录的字段，避免输出原始参数、结果或完整用户对象。
 
 ## 把数据传给工具
 
@@ -189,8 +251,8 @@ context → log 进入 → guard 进入 → save.execute → guard 退出 → lo
 ```
 
 - `tools/list`、无效参数、认证失败、权限不足和 `TOOL_BUSY` 都不会进入工具中间件。要记录这些 HTTP 请求，请使用宿主框架的路由中间件。
-- [工具超时](./guide.zh-CN.md#工具执行限制)覆盖 `context`、中间件和工具执行。即使调用方已超时，底层任务也要等到实际结束才会释放执行名额。
-- 中间件退出后才检查输出。写入后的异常、超时或 `RESULT_TOO_LARGE` 都不会自动撤销写入。重试前先核对写入结果。
+- [工具超时](./guide.zh-CN.md#工具执行限制)覆盖 `context`、中间件、工具执行和异步 `mapResult`。即使调用方已超时，底层任务也要等到实际结束才会释放执行名额。
+- 所有中间件退出后，`output.text` 和 `output.maxBytes` 才会处理最终结果。写入后的异常、超时或 `RESULT_TOO_LARGE` 都不会自动撤销写入。重试前先核对写入结果。
 
 ## 直接使用内置插件
 
@@ -204,11 +266,73 @@ context → log 进入 → guard 进入 → save.execute → guard 退出 → lo
 
 在仓库运行 `npm run example:middleware` 查看[完整示例](../examples/middleware.ts)。`audit` 会等待写入器完成并忽略写入器异常，建议限制写入耗时。需要可靠留痕时请用持久化存储，跨进程限流需要共享存储。
 
+## 读取用户和 HTTP 请求
+
+`identity.ts` 演示如何用 `access: ['user', 'request']` 读取登录用户所属团队和请求头。运行 `node identity.ts`。它使用随机生成的一次性测试凭据，直接把请求交给 `mcp.fetch`，无需启动端口或访问外部服务。
+
+```ts
+// identity.ts
+import { defineMcp, defineMiddleware } from '@redbao/better-mcp'
+import { bearer } from '@redbao/better-mcp/auth'
+
+const token = crypto.randomUUID()
+const publicProfile = defineMiddleware({
+  access: ['user', 'request'],
+  mapResult(value, ctx) {
+    if (typeof value !== 'string') throw new TypeError('Expected a name')
+    const zh = ctx.request?.headers.get('x-locale') === 'zh'
+    return { name: value, team: ctx.user?.teamId, language: zh ? 'zh' : 'en' }
+  },
+})
+
+const mcp = defineMcp({
+  name: 'profiles',
+  http: { responseMode: 'json' },
+  auth: bearer(key => key === token
+    ? { user: { name: 'Ada', teamId: 'blue' }, scopes: ['profile:read'] }
+    : null),
+  tools: {
+    me: {
+      scopes: ['profile:read'],
+      middleware: [publicProfile],
+      execute: (_, ctx) => ctx.user.name,
+    },
+  },
+})
+
+try {
+  const response = await mcp.fetch(new Request('http://localhost/mcp', {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer ' + token,
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'x-locale': 'zh',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'me' } }),
+  }))
+  if (!response.ok) throw new Error('HTTP ' + response.status)
+  const { result } = await response.json()
+  if (result?.isError || !result?.structuredContent) throw new Error('Call failed')
+  console.log(JSON.stringify(result.structuredContent))
+} finally {
+  await mcp.close()
+}
+```
+
+```json
+{"name":"Ada","team":"blue","language":"zh"}
+```
+
+- 身份和权限来自服务端验证。`x-locale` 只决定展示语言。需要判断某条记录是否属于用户时，在写入前检查归属。
+- `ctx.request` 是独立的 Fetch `Request`，只保留 URL、方法、请求头和取消信号。请求体由传输层处理。即使是 `fetchParsed`，工具中间件也要通过 `ctx.input` 读取参数。
+- 四个可选字段均不可枚举。展开 `{ ...ctx }` 或序列化 `ctx` 时会跳过它们。主动读取请求头仍能拿到凭据。只注册可信插件，切勿记录或返回 `Authorization`、Cookie 或令牌。
+
 ## 认证插件
 
 要验证调用者身份，优先复用 [Better Auth 会话或 MCP OAuth](../examples/auth/README.zh-CN.md)。已有验证器可以接入 `@redbao/better-mcp/auth` 中的 `defineAuth`、`apiKey` 或 `bearer`。凭据无效时返回 `null`。
 
-如果认证插件已经验证了 `user.teamId`，配置 `context: ({ user }) => ({ teamId: user.teamId })`。中间件就能读 `ctx.locals.teamId`，工具能读 `ctx.teamId` 和 `ctx.user`。用工具的 `scopes` 声明所需权限，并在 `execute` 里检查具体记录的归属。配置 `auth` 后只支持 HTTP。
+如果其他插件只需要团队编号，可以只共享这个字段。配置 `context: ({ user }) => ({ teamId: user.teamId })`。中间件就能读 `ctx.locals.teamId`，工具能读 `ctx.teamId` 和 `ctx.user`。用工具的 `scopes` 声明所需权限，并在 `execute` 里检查具体记录的归属。配置 `auth` 后只支持 HTTP。
 
 ## 测试与分发
 
