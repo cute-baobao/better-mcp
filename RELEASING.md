@@ -1,6 +1,18 @@
 # Publishing @redbao/better-mcp
 
-Only a push of a stable version tag such as `v0.0.2` can start [the publish workflow](./.github/workflows/publish.yml). A branch push or pull request runs [CI](./.github/workflows/ci.yml) with read-only repository access. The CLI executable remains `better-mcp`.
+The [publish workflow](./.github/workflows/publish.yml) verifies stable version tags. A regular release tag pushed on a commit already in `main` can publish automatically. Pull requests and pushes to `main` run [CI](./.github/workflows/ci.yml). The CLI executable remains `better-mcp`.
+
+## Development checkpoints
+
+Keep development on `dev`. Annotated tags with a subject beginning with `Dev checkpoint ` run verification only on push, including reruns. A tag outside `main` also runs verification only. Branch pushes alone never publish a package.
+
+To release a checkpoint, merge its commit into `main` preserving ancestry, wait for CI and verify the exact version is still unpublished. Then the maintainer can explicitly select that tag for publication. For example, to publish **only v0.1.0** after reviewing its archive:
+
+```sh
+gh workflow run publish.yml --ref v0.1.0 -f confirm=v0.1.0
+```
+
+The selected tag must match the confirmation, package version and a commit on `main`. Do not delete, move or recreate an existing checkpoint. Publishing earlier checkpoints is optional.
 
 ## Set up npm Trusted Publishing
 

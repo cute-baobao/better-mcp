@@ -1,6 +1,12 @@
 name: Publish to npm
 
 on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Confirm the selected release tag (e.g. v0.0.5)
+        required: true
+        type: string
   push:
     tags: ['v*']
 
@@ -13,11 +19,14 @@ concurrency:
 
 jobs:
   verify:
-    if: github.repository == 'cute-baobao/better-mcp'
+    if: github.repository == 'cute-baobao/better-mcp' && github.ref_type == 'tag'
     uses: ./.github/workflows/ci.yml
 
   publish:
     needs: verify
+    if: >-
+      needs.verify.outputs.publishable == 'true' &&
+      (github.event_name == 'push' || inputs.confirm == github.ref_name)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: npm

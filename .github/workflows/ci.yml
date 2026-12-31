@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
   workflow_call:
     outputs:
+      publishable:
+        description: Whether this release is eligible for npm publishing
+        value: ${{ jobs.package.outputs.publishable }}
       integrity:
         description: SHA-512 integrity of the tested npm tarball
         value: ${{ jobs.package.outputs.integrity }}
@@ -38,7 +41,7 @@ jobs:
         run: npm run --silent test:lab
 
   benchmark:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.workflow == 'CI'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -62,6 +65,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
+      publishable: ${{ steps.release.outputs.publishable }}
       integrity: ${{ steps.pack.outputs.integrity }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,7 +76,8 @@ jobs:
         with:
           node-version: '24.24.0'
           cache: npm
-      - name: Require a matching stable tag on main
+      - name: Validate the tag and decide whether to publish
+        id: release
         if: github.ref_type == 'tag'
         shell: bash
         run: |
@@ -82,10 +87,20 @@ jobs:
             echo "::error::The release tag must be vMAJOR.MINOR.PATCH and match package.json."
             exit 1
           fi
+          subject=$(git for-each-ref --format='%(contents:subject)' "refs/tags/$GITHUB_REF_NAME")
+          if [[ "$GITHUB_EVENT_NAME" == push && "$subject" == "Dev checkpoint "* ]]; then
+            echo "Development checkpoint. Verify the package without publishing." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
-            echo "::error::The release commit must already be on main."
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+              echo "Tag is outside main. Verification only." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::error::Merge the tagged commit into main before publishing."
             exit 1
           fi
+          echo "publishable=true" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - name: Install and exercise the packed artifact in a clean project
         id: pack

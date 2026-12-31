@@ -299,4 +299,4 @@ stdio 验收只适用于未启用 `auth` 的实例。HTTP 中间件和权限请�
 
 ## 版本发布
 
-[CI](../.github/workflows/ci.yml) 会在 PR 和推送到 `main` 时自动运行，覆盖 Node 22.18、24 和 26。推送 `v0.0.3` 这样的稳定版本标签会触发[发布流程](../.github/workflows/publish.yml)。流程会复跑 CI，检查提交已进入 `main`，核对标签和 `package.json` 版本，通过 npm Trusted Publishing 发布验收过的压缩包，并比对注册表里的完整性校验值。详见[维护者指南](../RELEASING.md)。
+[CI](../.github/workflows/ci.yml) 会在 PR 和推送到 `main` 时自动运行，覆盖 Node 22.18、24 和 26。以 `Dev checkpoint ` 开头的附注标签推送时仅验收。合入 main 后由维护者按发布指南手动选择该标签发布。已在 main 上的普通稳定版本标签会触发[发布流程](../.github/workflows/publish.yml)。流程会复跑 CI，检查提交已进入 `main`，核对标签和 `package.json` 版本，通过 npm Trusted Publishing 发布验收过的压缩包，并比对注册表里的完整性校验值。详见[维护者指南](../RELEASING.md)。
