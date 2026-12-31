@@ -96,7 +96,7 @@ export async function edgeContract(send: Send) {
   for (const plugin of ['bearer', 'key', 'custom', 'session']) {
     const headers = (role: string): Record<string, string> => plugin === 'bearer'
       ? { authorization: 'Bearer ' + role } : { [plugin === 'key' ? 'x-api-key' : 'x-test-role']: role }
-    await check(plugin + ' 401/403, discovery, isolation and verified write', async () => {
+    await check(plugin + ' 401/403, discovery, isolation and mapped write', async () => {
       const start = (await health()).writes
       const anonymous = await post(plugin, call('save'))
       assert.equal(anonymous.status, 401)

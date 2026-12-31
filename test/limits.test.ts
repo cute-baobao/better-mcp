@@ -141,6 +141,8 @@ for (const mode of ['local', 'json', 'sdk', 'stdio'] as const) {
     await error('slow', 'TOOL_TIMEOUT')
     await error('slow', 'TOOL_BUSY')
     assert.deepEqual(await ok('stats'), { active: 3, peak: 3, starts: 3, aborts: 1 })
+    assert.deepEqual(await ok('mapped'), { value: 42, via: mode === 'local' || mode === 'stdio' ? 'direct' : 'http' })
+    await error('expanded', 'RESULT_TOO_LARGE')
     assert.deepEqual(await ok('fits'), sample)
     if (mode !== 'local') assert.equal(textOf(await wire('fits')), summary)
     await error('big', 'RESULT_TOO_LARGE')

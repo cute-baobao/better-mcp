@@ -1,4 +1,4 @@
-import { defineMcp } from '@redbao/better-mcp'
+import { defineMcp, defineMiddleware } from '@redbao/better-mcp'
 
 export const sample = { list: ['汉字', '🔥'] }
 export const summary = '结果'
@@ -34,6 +34,21 @@ export function limited() {
       },
       release: () => { gate.resolve(); return 'released' },
       stats: () => ({ active, peak, starts, aborts }),
+      mapped: {
+        middleware: [defineMiddleware({
+          access: ['input', 'request', 'user'],
+          mapResult(value, ctx) {
+            if (ctx.user || Object.keys(ctx.input).length) throw Error('unexpected metadata')
+            return { value, via: ctx.request ? 'http' : 'direct' }
+          },
+        })],
+        execute: () => 42,
+      },
+      expanded: {
+        middleware: [defineMiddleware({ mapResult: () => sample })],
+        output: { maxBytes: exact - 1, text: summary },
+        execute: () => 'ok',
+      },
       fits: { output: { maxBytes: exact, text: summary }, execute: () => sample },
       big: { output: { maxBytes: exact - 1, text: summary }, execute: () => sample },
     },

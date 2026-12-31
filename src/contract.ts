@@ -1,6 +1,6 @@
 import type { $ZodObject, $ZodShape, $strip, input, output } from 'zod/v4/core'
 import type { ToolOutput } from './limits.js'
-import type { Fields, Middleware } from './middleware.js'
+import type { Fields, RegisteredMiddleware } from './middleware.js'
 
 export { defineMiddleware, type Middleware, type MiddlewareContext, type Next } from './middleware.js'
 
@@ -52,7 +52,7 @@ export type ToolAnnotations = {
   openWorldHint?: boolean
 }
 
-type ToolSpec<S, C, Scopes = readonly string[], M = readonly Middleware[]> = {
+type ToolSpec<S, C, Scopes = readonly string[], M = readonly RegisteredMiddleware[]> = {
   name?: never
   description?: string
   /** Client-facing hints only. Access control is enforced separately by scopes. */
@@ -63,7 +63,7 @@ type ToolSpec<S, C, Scopes = readonly string[], M = readonly Middleware[]> = {
   timeout?: number
   /** Maximum running invocations of this tool on this server instance. */
   concurrency?: number
-  middleware?: M & readonly Middleware[]
+  middleware?: M & readonly RegisteredMiddleware[]
   output?: ToolOutput
   input?: S & Schema
   execute: (input: Parsed<S>, ctx: C) => unknown
@@ -83,9 +83,20 @@ type CallArgs<T> = T extends { input: infer S }
     : [input: input<ObjectSchema<S>>]
   : []
 
-type Result<T> =
+// Global layers surround tool layers. The first mapper in registration order runs last.
+type MapValue<Layer, Fallback> = Layer extends { mapResult: (...args: never[]) => infer R }
+  ? Awaited<R> : Fallback
+
+type Mapped<Chain, Value> =
+  Chain extends readonly [] ? Value :
+  Chain extends readonly [infer Outer, ...infer Inner] ? MapValue<Outer, Mapped<Inner, Value>> :
+  Chain extends readonly (infer Layer)[] ? Value | MapValue<Layer, never> : Value
+
+type RawResult<T> =
   T extends (...args: never[]) => infer R ? Awaited<R> :
   T extends { execute: (...args: never[]) => infer R } ? Awaited<R> : never
+
+type Result<T> = T extends { middleware: infer Chain } ? Mapped<Chain, RawResult<T>> : RawResult<T>
 
 /** The only interface a framework adapter needs. */
 export type McpHttpHandler = {
@@ -111,18 +122,18 @@ export type HttpServer = McpHttpHandler & {
   close(): Promise<void>
 }
 
-export type Server<T> = HttpServer & {
-  /** Validate a local call and return the original JavaScript result. */
+export type Server<T, Global extends readonly RegisteredMiddleware[] = []> = HttpServer & {
+  /** Validate a local call and return its final JavaScript value after result mapping. */
   call<K extends keyof T & string>(
     name: K, ...args: CallArgs<T[NoInfer<K>]>
-  ): Promise<Result<T[K]>>
+  ): Promise<Mapped<Global, Result<T[K]>>>
   /** Serve MCP on stdin and stdout. Send application logs to stderr. */
   stdio(): Promise<void>
 }
 
 /** Define a reusable tool. Its key in tools determines its public name. */
 export function defineTool<const S, const T, C extends BaseContext = BaseContext,
-  const M extends readonly Middleware[] = []>(tool: ToolSpec<S, C & Fields<M>, readonly string[], M> & T): T {
+  const M extends readonly RegisteredMiddleware[] = []>(tool: ToolSpec<S, C & Fields<M>, readonly string[], M> & T): T {
   return tool
 }
 
@@ -132,7 +143,7 @@ export type DefineMcp<FetchOnly extends boolean> = <
   const T extends Record<string, unknown>,
   C extends object = {},
   User extends object = never,
-  const M extends readonly Middleware[] = [],
+  const M extends readonly RegisteredMiddleware[] = [],
   const L = {},
 >(config: {
   name: string
@@ -144,6 +155,6 @@ export type DefineMcp<FetchOnly extends boolean> = <
   context?: (ctx: CallContext<User>) => C | Promise<C>
   middleware?: M
   tools: Tools<S, CallContext<User> & Omit<C, keyof CallContext<User>> & Fields<M>, User, L> & Layers<L> & T
-}) => FetchOnly extends true ? EdgeServer : [User] extends [never] ? Server<T> : HttpServer
+}) => FetchOnly extends true ? EdgeServer : [User] extends [never] ? Server<T, M> : HttpServer
 
 export type EdgeServer = Pick<HttpServer, 'fetch' | 'fetchParsed' | 'close'>

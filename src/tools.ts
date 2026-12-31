@@ -5,7 +5,7 @@ import { $ZodObject, $ZodType } from 'zod/v4/core'
 import type { BaseContext } from './index.js'
 import { DefinitionError, validName } from './definition.js'
 import { outputOptions, withLimits } from './limits.js'
-import { layers, runMiddleware, type Middleware } from './middleware.js'
+import { layers, runMiddleware, type RegisteredMiddleware } from './middleware.js'
 import { scopesOf, type identityOf } from './access.js'
 
 export type ContextFactory = (ctx: BaseContext) => object | Promise<object>
@@ -28,7 +28,7 @@ function inputSchema(input: unknown): $ZodObject {
 const emptyInput = strictObject({})
 const emptyJson = toJSONSchema(emptyInput, { io: 'input' })
 
-function compileTool(name: string, definition: unknown, global: readonly Middleware[], context?: ContextFactory) {
+function compileTool(name: string, definition: unknown, global: readonly RegisteredMiddleware[], context?: ContextFactory) {
   if (!validName(name)) {
     throw new DefinitionError('INVALID_TOOL_NAME', name, `Invalid or reserved MCP tool name "${name}"`)
   }
@@ -91,7 +91,7 @@ function compileTool(name: string, definition: unknown, global: readonly Middlew
     base.signal.throwIfAborted()
     if (!context && !chain.length) return execute(parsed, base)
     const extra = context ? await context(base) : {}
-    if (chain.length) return runMiddleware(name, chain, base, extra, ctx => execute(parsed, ctx))
+    if (chain.length) return runMiddleware(name, chain, base, extra, parsed, ctx => execute(parsed, ctx))
     base.signal.throwIfAborted()
     const ctx = { ...extra, ...base }
     if (!base.request) delete ctx.request

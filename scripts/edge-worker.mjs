@@ -1,4 +1,4 @@
-import { defineMcp } from '@redbao/better-mcp/edge'
+import { defineMcp, defineMiddleware } from '@redbao/better-mcp/edge'
 import { apiKey, bearer, defineAuth } from '@redbao/better-mcp/auth'
 import { betterAuth } from '@redbao/better-mcp/better-auth'
 import { trace } from '@redbao/better-mcp/middleware'
@@ -38,7 +38,20 @@ const secured = new Map(Object.entries(plugins).map(([name, auth]) => [name, def
   name, auth, http: json, middleware: [trace()],
   tools: {
     me: { execute: async (_, ctx) => ({ actor: ctx.user.id, trace: ctx.traceId }) },
-    save: { scopes: ['write'], execute: (_, ctx) => ({ actor: ctx.user.id, writes: ++writes }) },
+    save: {
+      scopes: ['write'],
+      input: { increment: z.number().default(1) },
+      middleware: [defineMiddleware({
+        access: ['user', 'request', 'input', 'result'],
+        async handle(ctx, next) {
+          if (ctx.request.method !== 'POST' || ctx.user.id !== 'write' || ctx.input.increment !== 1) throw Error('access')
+          await next()
+          if (ctx.result.actor !== ctx.user.id) throw Error('result')
+        },
+        mapResult: ({ actor, writes }) => ({ actor, writes }),
+      })],
+      execute: (_, ctx) => ({ actor: ctx.user.id, writes: ++writes, internal: true }),
+    },
   },
 })]))
 

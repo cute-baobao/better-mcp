@@ -7,6 +7,13 @@ test('the editor completes tool names, input fields and returned data', t => {
   const file = fileURLToPath(new URL('../editor.ts', import.meta.url))
   const source = `
     import { mcp } from './examples/mcp.ts'
+    import { defineMcp, defineMiddleware } from '@redbao/better-mcp'
+    const mapped = defineMcp({ name: 'mapped', middleware: [defineMiddleware({
+      access: ['input', 'result'],
+      async handle(ctx, next) { await next(); ctx./*visible*/ },
+      mapResult(value) { return { total: Number(value) } }
+    })], tools: { get: () => '42' } })
+    mapped.call('get').then(data => data./*mapped*/)
     mcp.call('/*name*/')
     mcp.call('add', { /*input*/ })
     mcp.call('score', { player: 'Ada' }).then(score => score./*result*/)
@@ -39,4 +46,8 @@ test('the editor completes tool names, input fields and returned data', t => {
   assert.deepEqual(completions('name'), ['add', 'ping', 'roll', 'score'])
   assert.deepEqual(completions('input'), ['a', 'b'])
   assert.deepEqual(completions('result'), ['player', 'points', 'round'])
+  assert.deepEqual(completions('mapped'), ['total'])
+  assert.deepEqual(completions('visible'), [
+    'authenticated', 'input', 'invocationId', 'locals', 'result', 'scopes', 'signal', 'tool',
+  ])
 })

@@ -330,3 +330,267 @@ test('invalid layers and field collisions fail before execution', async t => {
   await assert.rejects(mcp.call('run'), /Duplicate middleware field/)
   assert.equal(writes, 0)
 })
+
+test('explicit access reads parsed input and an isolated result, then mappers run inside out', async t => {
+  const steps: string[] = []
+  let parses = 0
+  let executions = 0
+  const outer = defineMiddleware({
+    access: ['input', 'result'],
+    extend(ctx) {
+      assert.equal(ctx.input.count, 42)
+      assert.ok(!('result' in ctx))
+      return { factor: 2 }
+    },
+    async handle(ctx, next) {
+      assert.equal(ctx.input.count, 42)
+      assert.equal(ctx.result, undefined)
+      assert.equal(ctx.locals.factor, 2)
+      assert.ok(!('request' in ctx) && !('user' in ctx))
+      assert.ok(!Object.keys(ctx).includes('input'))
+      steps.push('before')
+      assert.equal(await next(), undefined)
+      assert.deepEqual(ctx.result, { value: 84 })
+      assert.ok(!Object.hasOwn(JSON.parse(JSON.stringify(ctx)), 'result'))
+      steps.push('observed')
+    },
+    mapResult(value, ctx) {
+      assert.deepEqual(value, { value: 84 })
+      assert.equal(ctx.input.count, 42)
+      assert.equal(ctx.locals.factor, 2)
+      assert.ok(!('inner' in ctx.locals))
+      steps.push('outer')
+      return 'total ' + value.value
+    },
+  })
+  const inner = defineMiddleware({
+    extend: () => ({ inner: true }),
+    async mapResult(value, ctx) {
+      assert.equal(ctx.locals.inner, true)
+      assert.ok(!('input' in ctx) && !('result' in ctx))
+      assert.equal(typeof value, 'number')
+      steps.push('inner')
+      await setImmediate()
+      return { value: Number(value) * Number(ctx.locals.factor) }
+    },
+  })
+  const server = defineMcp({
+    name: 'map', middleware: [outer], tools: {
+      count: {
+        middleware: [inner],
+        input: { count: z.string().default('42').transform(raw => { parses++; return Number(raw) }) },
+        execute: ({ count }) => { steps.push('execute'); executions++; return count },
+      },
+    },
+  })
+  t.after(() => server.close())
+  assert.equal(await server.call('count'), 'total 84')
+  assert.deepEqual(steps, ['before', 'execute', 'inner', 'observed', 'outer'])
+  assert.deepEqual([parses, executions], [1, 1])
+})
+
+test('selected HTTP, user, input and result data stay with one layer of one verified call', async t => {
+  const observations: unknown[] = []
+  const events: AuditEvent[] = []
+  let executions = 0
+  const inspect = defineMiddleware({
+    access: ['request', 'user', 'input', 'result'],
+    async handle(ctx, next) {
+      const i = ctx.input.i
+      assert.ok(i && typeof i === 'object' && 'n' in i && typeof i.n === 'number')
+      const number = i.n
+      const owner = number % 2 ? 'B' : 'A'
+      assert.equal(ctx.authenticated, true)
+      assert.deepEqual(ctx.scopes, ['read'])
+      assert.ok(ctx.request instanceof Request)
+      assert.equal(ctx.request.method, 'POST')
+      assert.equal(ctx.request.url, 'http://localhost/mcp')
+      assert.equal(ctx.request.body, null)
+      assert.equal(ctx.request.headers.get('x-request-id'), 'fixture-private-header-' + number)
+      assert.equal(ctx.request.headers.get('cookie'), 'fixture-private-cookie')
+      assert.deepEqual(ctx.user, { profile: { id: owner, info: 'fixture-private-profile' } })
+      assert.ok(Object.isFrozen(ctx.input) && Object.isFrozen(ctx.user))
+      ctx.request.headers.set('x-request-id', 'changed')
+      ctx.user.profile.id = 'changed'
+      i.n = -1
+      await setImmediate()
+      await next()
+      assert.deepEqual(ctx.result, { owner, number, secret: 'fixture-private-result' })
+      ctx.result.owner = 'changed'
+      observations.push(ctx, { ...ctx })
+    },
+    mapResult(value, ctx) {
+      assert.deepEqual(Object.keys(ctx.locals), [])
+      assert.ok(value && typeof value === 'object' && 'owner' in value && 'number' in value)
+      return { owner: value.owner, number: value.number }
+    },
+  })
+  const metadata = defineMiddleware({ handle(ctx, next) {
+    for (const key of ['request', 'user', 'input', 'result']) assert.ok(!(key in ctx))
+    return next()
+  } })
+  const server = defineMcp({
+    name: 'protected', http,
+    auth: bearer(token => ({
+      user: { profile: { id: token.slice(-1), info: 'fixture-private-profile' } },
+      scopes: token.startsWith('read-') ? ['read'] : [],
+    })),
+    middleware: [audit(event => { events.push(event) }), inspect],
+    tools: { read: {
+      middleware: [metadata], scopes: ['read'],
+      input: { i: z.number().nonnegative().transform(n => ({ n })) },
+      execute: ({ i }, ctx) => {
+        executions++
+        assert.equal(ctx.request.headers.get('x-request-id'), 'fixture-private-header-' + i.n)
+        return { owner: ctx.user.profile.id, number: i.n, secret: 'fixture-private-result' }
+      },
+    } },
+  })
+  t.after(() => server.close())
+  assert.equal((await post(server, '', 'read')).status, 401)
+  assert.equal((await post(server, 'other', 'read')).status, 403)
+  await (await post(server, 'read-A')).text()
+  assert.equal((await (await post(server, 'read-A', 'read', -1)).json()).result.isError, true)
+  assert.deepEqual([executions, observations.length, events.length], [0, 0, 0])
+  await Promise.all(Array.from({ length: 24 }, async (_, number) => {
+    const owner = number % 2 ? 'B' : 'A'
+    const reply = await (await post(server, 'read-fixture-private-' + owner, 'read', number)).json()
+    assert.deepEqual(reply.result.structuredContent, { number, owner })
+    assert.deepEqual(JSON.parse(reply.result.content[0].text), { number, owner })
+    assert.doesNotMatch(JSON.stringify(reply), /fixture-private/)
+  }))
+  assert.deepEqual([executions, observations.length, events.length], [24, 48, 24])
+  assert.doesNotMatch(JSON.stringify({ observations, events }), /fixture-private|authorization|cookie|secret/i)
+})
+
+test('a result mapper replaces even falsy values and the output policy checks the last value', async t => {
+  const values = [0, false, null, '', undefined, { safe: true }, [1, 2]]
+  const summaries: unknown[] = []
+  const mcp = defineMcp({
+    name: 'types', http, tools: {
+      read: {
+        input: { i: z.number() },
+        middleware: [defineMiddleware({ access: ['input'], mapResult(_, ctx) { return values[Number(ctx.input.i)] } })],
+        output: { maxBytes: 200, text: value => { summaries.push(value); return 'ok' } },
+        execute: () => 'fixture-private'.repeat(100),
+      },
+    },
+  })
+  t.after(() => mcp.close())
+  for (const [i, value] of values.entries()) {
+    assert.deepEqual(await mcp.call('read', { i }), value)
+    const { result } = await (await post(mcp, '', 'read', i)).json()
+    assert.deepEqual(result.content, [{ type: 'text', text: 'ok' }])
+    assert.deepEqual(result.structuredContent,
+      Array.isArray(value) ? { items: value } : value && typeof value === 'object' ? value : undefined)
+    assert.deepEqual(summaries.splice(0), [value, value])
+  }
+})
+
+test('rejection, thrown handlers, failed mappers and cancellation skip outer result mapping', async t => {
+  let mapped = 0
+  const error = new Error('fixture-private-failure')
+  const mcp = defineMcp({
+    name: 'skip', http, middleware: [defineMiddleware({ mapResult() { mapped++; return 'bad' } })],
+    tools: {
+      reject: { middleware: [defineMiddleware({ handle() {} })], execute: () => 1 },
+      fail: {
+        middleware: [defineMiddleware({ access: ['result'], async handle(ctx, next) {
+          try { await next() } catch { assert.equal(ctx.result, undefined) }
+        } })],
+        execute: () => { throw error },
+      },
+      after: {
+        middleware: [defineMiddleware({ async handle(_, next) { await next(); throw error } })],
+        execute: () => 1,
+      },
+      map: {
+        middleware: [defineMiddleware({ async mapResult() { throw error } })],
+        input: { i: z.number() }, execute: () => 1,
+      },
+      stop: {
+        input: { i: z.number() },
+        execute: () => { controller.abort(); return 42 },
+      },
+    },
+  })
+  const controller = new AbortController()
+  t.after(() => mcp.close())
+  await assert.rejects(mcp.call('reject'), { code: 'TOOL_REJECTED' })
+  await assert.rejects(mcp.call('fail'), error)
+  await assert.rejects(mcp.call('after'), error)
+  await assert.rejects(mcp.call('map', { i: 0 }), error)
+  for (const i of [0, 1]) {
+    const reply = await (await post(mcp, '', 'map', i)).json()
+    assert.equal(reply.result.isError, true)
+    assert.doesNotMatch(JSON.stringify(reply), /fixture-private/)
+  }
+  assert.equal((await post(mcp, '', 'stop', 0, controller.signal)).status, 499)
+  await setImmediate()
+  assert.equal(mapped, 0)
+})
+
+test('an async result mapper holds the concurrency slot and respects the original deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const gate = Promise.withResolvers<void>()
+  const started = Promise.withResolvers<void>()
+  let calls = 0
+  let outer = 0
+  const mcp = defineMcp({
+    name: 'deadline',
+    middleware: [defineMiddleware({ mapResult() { outer++; return 'completed' } })],
+    tools: { write: {
+      timeout: 30, concurrency: 1,
+      middleware: [defineMiddleware({ async mapResult(value) {
+        started.resolve()
+        await gate.promise
+        return value
+      } })],
+      execute: () => ++calls,
+    } },
+  })
+  t.after(() => { gate.resolve(); return mcp.close() })
+  const pending = assert.rejects(mcp.call('write'), { code: 'TOOL_TIMEOUT' })
+  await started.promise
+  t.mock.timers.tick(30)
+  await pending
+  await assert.rejects(mcp.call('write'), { code: 'TOOL_BUSY' })
+  gate.resolve()
+  await setImmediate()
+  assert.deepEqual([calls, outer], [1, 0])
+  assert.equal(await mcp.call('write'), 'completed')
+})
+
+test('validate access at registration and keep non-cloneable values private by default', async t => {
+  for (const bad of [
+    { mapResult: 1 }, { handle() {}, access: 'user' }, { handle() {}, access: ['unknown'] },
+    { handle() {}, access: [null] }, { access: ['input'] },
+  ]) {
+    // @ts-expect-error invalid JavaScript definitions
+    assert.throws(() => defineMcp({ name: 'bad', middleware: [bad], tools: {} }), /Middleware/)
+  }
+  let calls = 0
+  const access: ('input' | 'user')[] = ['input']
+  const check = defineMiddleware({ access, handle(ctx, next) {
+    assert.ok(!('user' in ctx))
+    return next()
+  } })
+  const fn = () => 'fixture-private'
+  const input = { value: z.string().transform(() => fn) }
+  const mcp = defineMcp({ name: 'copy', tools: {
+    plain: { input, middleware: [trace()], execute: ({ value }) => value },
+    selected: { input, middleware: [check], execute: () => ++calls },
+    valid: { middleware: [check], execute: () => 42 },
+    observed: {
+      middleware: [defineMiddleware({ access: ['result'], handle: (_, next) => next() })],
+      execute: () => fn,
+    },
+  } })
+  access.push('user')
+  t.after(() => mcp.close())
+  assert.equal(await mcp.call('plain', { value: 'ok' }), fn)
+  await assert.rejects(mcp.call('selected', { value: 'ok' }), /Middleware input must support structured cloning/)
+  await assert.rejects(mcp.call('observed'), /Middleware result must support structured cloning/)
+  assert.equal(await mcp.call('valid'), 42)
+  assert.equal(calls, 0)
+})
