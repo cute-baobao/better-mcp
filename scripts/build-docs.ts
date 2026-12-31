@@ -21,6 +21,8 @@ const assets = new Map([
   ['docs/benchmarks/0.1.0.json', 'comparison-0.1.0.json'],
   ['docs/benchmarks/0.1.0-local.json', 'comparison-0.1.0-local.json'],
   ['docs/site/icon.svg', 'icon.svg'],
+  ['LICENSE', 'LICENSE.txt'],
+  ['docs/site/NOTICE.txt', 'NOTICE.txt'],
 ])
 
 // Keep GitHub Markdown as the single source for both languages. Remap links before

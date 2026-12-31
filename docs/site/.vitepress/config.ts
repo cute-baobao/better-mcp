@@ -37,7 +37,9 @@ function navigation(zh: boolean): DefaultTheme.Config {
     darkModeSwitchLabel: tr('Appearance', '外观'),
     lightModeSwitchTitle: tr('Switch to light theme', '使用浅色模式'),
     darkModeSwitchTitle: tr('Switch to dark theme', '使用深色模式'),
-    footer: { message: tr('Released under the MIT License', '基于 MIT 许可证发布') },
+    footer: {
+      message: `<a href="${base}LICENSE.txt">${tr('MIT License', 'MIT 许可证')}</a> · <a href="${base}NOTICE.txt">${tr('Third-party notices', '第三方许可')}</a>`,
+    },
   }
 }
 
