@@ -9,6 +9,7 @@ const { positionals, values } = parseArgs({
     tools: { type: 'string', default: '1' },
     bytes: { type: 'string', default: '0' },
     gc: { type: 'boolean', default: false },
+    json: { type: 'boolean', default: false },
   },
 })
 const [mode] = positionals
@@ -65,14 +66,21 @@ if (!mode) {
   }
   const server = mcp ?? await rawSdk()
   const url = 'http://localhost/mcp'
-  console.log(process.version, process.platform, process.arch, { mode, count, tools, bytes, gc: values.gc })
-  console.log('calls\tcalls/s\tRSS MiB\tpeak MiB\theap MiB')
+  if (!values.json) {
+    console.log(process.version, process.platform, process.arch, { mode, count, tools, bytes, gc: values.gc })
+    console.log('calls\tcalls/s\tRSS MiB\tpeak MiB\theap MiB')
+  }
   const mib = (n: number) => (n / 1048576).toFixed(1)
   let start = performance.now()
   function sample(i: number, label = String(i)) {
     const elapsed = performance.now() - start
     const { rss, heapUsed } = process.memoryUsage()
-    console.log([label, Math.round(i * 1000 / elapsed), mib(rss), mib(process.resourceUsage().maxRSS * 1024), mib(heapUsed)].join('\t'))
+    const peakRss = process.resourceUsage().maxRSS * 1024
+    const rps = Math.round(i * 1000 / elapsed)
+    if (!values.json) console.log([label, rps, mib(rss), mib(peakRss), mib(heapUsed)].join('\t'))
+    else if (i === count && label !== 'GC') {
+      console.log(JSON.stringify({ mode, count, tools, bytes, rps, rss, peakRss, heapUsed }))
+    }
   }
   try {
     if (values.gc) global.gc?.()
