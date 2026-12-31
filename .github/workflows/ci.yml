@@ -110,6 +110,26 @@ jobs:
           npm run test:package -- --out-dir "$RUNNER_TEMP/package"
           digest=$(openssl dgst -sha512 -binary "$RUNNER_TEMP"/package/*.tgz | openssl base64 -A)
           echo "integrity=sha512-$digest" >> "$GITHUB_OUTPUT"
+      - name: Verify the same tarball on Node and workerd without Node compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/workerd"
+          cd "$RUNNER_TEMP/workerd"
+          file=$(npm pack --silent --ignore-scripts @cloudflare/workerd-linux-64@1.20261229.1)
+          expected='Di3nZ2r1RhSyEeYjOapEU/cWH0GzyNxqjBPJWOnL9sBkmmitHKJB+oEcB0FAIz3Wmm+tBywm2iNFy23OziG/NA=='
+          test "$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)" = "$expected"
+          tar -xzf "$file" package/bin/workerd
+          export WORKERD_BIN="$RUNNER_TEMP/workerd/package/bin/workerd"
+          cd "$GITHUB_WORKSPACE"
+          npm run test:edge -- --archive "$RUNNER_TEMP"/package/*.tgz --report "$RUNNER_TEMP/edge-report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: edge-report
+          path: ${{ runner.temp }}/edge-report.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-package

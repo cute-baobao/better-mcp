@@ -204,6 +204,8 @@ const mcp = defineMcp({
 | `await mcp.stdio()` | 通过标准输入输出收发 MCP 消息，业务日志请写入 stderr |
 | `await mcp.close()` | 关闭实例，向执行中的工具发出取消信号。重新启动时创建新实例 |
 
+只需要 Fetch 接口时，可查看 [Edge 接入与运行时支持矩阵](./edge.zh-CN.md)。
+
 ### 挂载 HTTP 路由
 
 在 Next.js App Router 中直接导出处理函数。

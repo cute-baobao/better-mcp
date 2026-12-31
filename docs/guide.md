@@ -204,6 +204,8 @@ Run `npm run example:middleware` to see [the demo](../examples/middleware.ts) ac
 | `await mcp.stdio()` | Reads stdin and writes MCP messages to stdout. Send application logs to stderr. |
 | `await mcp.close()` | Stops the instance and signals cancellation. Create a new instance to restart. |
 
+For a Fetch-only host, see [the Edge guide and tested runtime matrix](./edge.md).
+
 ### HTTP route
 
 For a Next.js App Router route, export the handler directly.

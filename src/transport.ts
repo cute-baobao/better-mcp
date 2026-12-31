@@ -37,7 +37,7 @@ async function readJson(request: Request, options?: McpHandlerRequestOptions) {
     // UTF-8 uses at most three bytes per UTF-16 code unit.
     if (text.length > maxBytes) return undefined
     if (text.length * 3 > maxBytes) {
-      const bytes = typeof Buffer === 'undefined' ? new TextEncoder().encode(text).length : Buffer.byteLength(text)
+      const bytes = new TextEncoder().encode(text).byteLength
       if (bytes > maxBytes) return undefined
     }
     return JSON.parse(text) as unknown

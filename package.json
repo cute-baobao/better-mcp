@@ -1,6 +1,6 @@
 {
   "name": "@redbao/better-mcp",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "description": "Define typed MCP tools once and run them locally, over HTTP, or on stdio.",
   "license": "MIT",
   "publishConfig": {
@@ -30,6 +30,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./edge": {
+      "types": "./dist/edge.d.ts",
+      "default": "./dist/edge.js"
     },
     "./middleware": {
       "types": "./dist/plugins.d.ts",
@@ -95,6 +99,8 @@
     "dist/*.js",
     "!dist/*.d.js",
     "dist/index.d.ts",
+    "dist/contract.d.ts",
+    "dist/edge.d.ts",
     "dist/limits.d.ts",
     "dist/middleware.d.ts",
     "dist/plugins.d.ts",
@@ -103,6 +109,7 @@
     "dist/cli/*.js",
     "examples/auth",
     "examples/middleware.ts",
+    "examples/worker.ts",
     "examples/starter",
     ".agents/skills/better-mcp/SKILL.md",
     "README.zh-CN.md"
@@ -118,6 +125,7 @@
     "example:middleware": "npm run --silent build && node examples/middleware.ts",
     "test:lab": "npm run --silent mcp -- cases",
     "test:auth": "npm run build && node --test --test-timeout=20000 test/auth*.test.ts",
+    "test:edge": "node scripts/check-edge.ts",
     "test:package": "node scripts/check-package.ts",
     "bench": "npm run --silent build && node scripts/bench.ts",
     "bench:report": "node scripts/bench-report.ts",

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.9
+
+- Add the Fetch-only `@redbao/better-mcp/edge` subpath. The main entry keeps its Node features and the two entries share the same HTTP service.
+- Verify the installed archive on workerd without Node compatibility. Test Bun, Deno and Vercel Edge VM separately as experimental targets. See [runtime support and cancellation limits](docs/edge.md).
+
 ## 0.0.8
 
 - Add `doctor`, `validate`, `explain`, `export` and `generate cases` to the CLI. Existing commands and exit codes stay available. Local validation imports trusted code in a child and returns structured diagnostics.

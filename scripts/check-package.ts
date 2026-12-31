@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { checkBundle } from './check-bundle.ts'
+import { bundleEdge } from './edge-bundle.ts'
 
 const { values } = parseArgs({ options: { 'out-dir': { type: 'string' } } })
 const root = resolve(import.meta.dirname, '..')
@@ -37,7 +38,7 @@ try {
   }
   for (const path of [manifest.bin['better-mcp'], '.agents/skills/better-mcp/SKILL.md',
     'examples/auth/README.md', 'examples/auth/README.zh-CN.md', 'examples/auth/mcp.ts', 'examples/auth/oauth.ts',
-    'examples/middleware.ts', 'examples/starter/AGENTS.md', 'examples/starter/mcp.ts', 'examples/starter/mcp-cases.json']) {
+    'examples/middleware.ts', 'examples/worker.ts', 'examples/starter/AGENTS.md', 'examples/starter/mcp.ts', 'examples/starter/mcp-cases.json']) {
     assert.ok(files.has(path), path)
   }
   writeFileSync(join(cwd, 'package.json'), JSON.stringify({ private: true, type: 'module' }))
@@ -54,6 +55,11 @@ try {
     import { betterAuth } from '@redbao/better-mcp/better-auth'
     import { toHonoHandler } from '@redbao/better-mcp/hono'
     import { trace } from '@redbao/better-mcp/middleware'
+    import { defineMcp as edge } from '@redbao/better-mcp/edge'
+    const worker = edge({ name: 'worker', tools: { ping: () => 'pong' } })
+    worker.fetch(new Request('https://example.test/mcp'))
+    // @ts-expect-error no Node listener in edge definitions
+    worker.listen(8080)
     import { clerk } from '@redbao/better-mcp/clerk'
     import { authJs } from '@redbao/better-mcp/auth-js'
     const server = defineMcp({
@@ -102,6 +108,8 @@ try {
   `)
   assert.equal(cli('init').ok, true)
   await checkBundle(cwd)
+  const { report } = await bundleEdge(cwd)
+  console.log('Edge fixture:', report.modules.length, 'modules,', report.bytes, 'bytes,', report.gzip, 'gzip, no external imports.')
   node('--input-type=module', '--eval', `
     import assert from 'node:assert/strict'
     import { mcp } from './app/mcp.mjs'
