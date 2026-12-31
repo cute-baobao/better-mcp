@@ -1,3 +1,4 @@
+import { isCancellation } from './standards-data.mjs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -134,13 +135,7 @@ async function slot(target, index, round) {
     const assignments = [
       ...(events.stdout + events.stderr).matchAll(/stage=(\w+) lease=\S+ vus=(\d+)-(\d+) duration=(\d+)ms/g),
     ].map(([, stage, from, to, ms]) => ({ stage, from: +from, to: +to, ms: +ms }))
-    const cancelled = (result.errors?.signatures || [])
-      .filter(
-        (s) =>
-          s.pattern === 'operation cancelled' ||
-          (s.pattern === 'HTTP <NUM>: operation cancelled' && s.sample_error === 'HTTP 200: operation cancelled'),
-      )
-      .reduce((sum, s) => sum + s.count, 0)
+    const cancelled = (result.errors?.signatures || []).filter(isCancellation).reduce((sum, s) => sum + s.count, 0)
     const share = m.by_tool?.benchmark_echo?.total_ops / m.total_ops
     if (base.stages.length === 4)
       assert.ok(

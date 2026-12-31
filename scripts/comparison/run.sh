@@ -43,7 +43,7 @@ for project in . extra addons mastra inspector; do
 done
 unset INSPECT_QUIET INSPECT_WIRE
 node generate.mjs
-node --test gate.test.mjs
+node --test ./*.test.mjs
 small=better,sdk2,lovable,tanstack,use,tmcp,prefect
 field=better,sdk2,sdk1,fast,use,hono,vercel,mastra,lovable,tanstack,tmcp,prefect
 modern=better,sdk2,use,vercel,mastra,lovable,tanstack,tmcp,prefect

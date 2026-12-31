@@ -2,11 +2,6 @@ name: Compare MCP servers
 
 on:
   workflow_dispatch:
-  push:
-    branches: [dev]
-    paths:
-      - scripts/comparison/**
-      - .github/workflows/compare.yml
 
 permissions:
   contents: read
@@ -17,7 +12,6 @@ env:
 
 jobs:
   verify:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compare]')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -29,7 +23,7 @@ jobs:
         with:
           node-version: '22.24.0'
           package-manager-cache: false
-      - name: Build the pinned release and smoke test all seven echo fixtures
+      - name: Build the pinned release and smoke test seven plain SSE fixtures
         shell: bash
         run: |
           set -euo pipefail
@@ -136,7 +130,6 @@ jobs:
           overwrite: true
 
   versions:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compare]') || contains(github.event.head_commit.message, '[pairs]')
     runs-on: macos-15
     timeout-minutes: 35
     steps:
@@ -208,4 +201,33 @@ jobs:
           path: ${{ runner.temp }}/versions/
           if-no-files-found: error
           retention-days: 14
+          overwrite: true
+
+  report:
+    needs: [measure, capacity, versions]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: comparison-*
+          path: inputs
+          digest-mismatch: error
+      - name: Validate independent runs and produce a portable dataset
+        run: |
+          node --test scripts/comparison/*.test.mjs
+          node scripts/comparison/collect.mjs inputs 0.1.0.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: benchmark-report-0.1.0
+          path: 0.1.0.json
+          if-no-files-found: error
+          retention-days: 30
           overwrite: true

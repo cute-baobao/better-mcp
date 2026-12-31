@@ -106,6 +106,8 @@ jobs:
           fi
           echo "publishable=true" >> "$GITHUB_OUTPUT"
       - run: npm ci
+      - name: Validate the benchmark report tooling
+        run: node --test scripts/comparison/*.test.mjs
       - name: Verify public API and documentation links
         run: |
           npm run test:api
