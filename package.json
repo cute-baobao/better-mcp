@@ -1,6 +1,6 @@
 {
   "name": "@redbao/better-mcp",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "description": "Define typed MCP tools once and run them locally, over HTTP, or on stdio.",
   "license": "MIT",
   "publishConfig": {
@@ -91,6 +91,7 @@
     "dist/*.js",
     "!dist/*.d.js",
     "dist/index.d.ts",
+    "dist/limits.d.ts",
     "dist/adapters",
     "dist/auth",
     "dist/cli/*.js",

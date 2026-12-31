@@ -3,6 +3,7 @@ import type { StandardSchemaWithJSON, Tool } from '@modelcontextprotocol/server'
 import { parseAsync, strictObject, toJSONSchema, ZodError, type ZodRawShape } from 'zod'
 import { $ZodObject, $ZodType } from 'zod/v4/core'
 import type { BaseContext } from './index.js'
+import { outputOptions, withLimits } from './limits.js'
 import { scopesOf, type identityOf } from './access.js'
 
 export type ContextFactory = (ctx: BaseContext) => object | Promise<object>
@@ -91,7 +92,10 @@ function compileTool(name: string, definition: unknown, context?: ContextFactory
     inputSchema: json as Tool['inputSchema'],
   }
   const requiresHeaders = schema !== emptyInput && JSON.stringify(json).includes('"x-mcp-header"')
-  return { name, metadata, scopes, requiresHeaders, definitionForList, wireSchema, parse, validate, run }
+  return {
+    name, metadata, scopes, requiresHeaders, definitionForList, wireSchema, parse, validate,
+    output: outputOptions(spec.output), run: withLimits(spec, run),
+  }
 }
 
 export type CompiledTool = ReturnType<typeof compileTool>

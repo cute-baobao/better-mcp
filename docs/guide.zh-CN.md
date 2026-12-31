@@ -105,6 +105,35 @@ await mcp.call('source')                    // 'local'
 - 独立的 `defineTool` 能推导 `ctx.signal` 和可选的 `ctx.request`。需要身份时，使用 `@redbao/better-mcp` 导出的 `AuthenticatedContext<User>` 标注 `execute` 的第二个参数。HTTP 请求可读取请求头和 URL，协议层负责读取请求体。
 - 工具名长度为 1 至 128 个字符，支持英文字母、数字、点、连字符和下划线。`constructor` 等对象原型属性名保留。
 
+### 工具执行限制
+
+```ts
+import { defineMcp } from '@redbao/better-mcp'
+
+const mcp = defineMcp({
+  name: 'inventory',
+  tools: {
+    list: {
+      timeout: 1500,
+      concurrency: 3,
+      output: { maxBytes: 8192, text: 'Inventory summary' },
+      execute: async (_, { signal }) => {
+        signal.throwIfAborted()
+        return { items: ['pen', 'paper'] }
+      },
+    },
+  },
+})
+```
+
+三项限制均可选，旧项目无需迁移。数值必须是正整数，配置错误会在注册时抛出。
+
+- `timeout` 的单位为毫秒，最大为 2,147,483,647。从鉴权和参数校验通过、获得执行名额后开始计时，包含上下文初始化与工具执行，不含序列化和网络写入。超时会中止工具的 signal 并返回 `TOOL_TIMEOUT`。把 signal 传给下游操作。定时器无法打断同步阻塞代码，也无法回滚已完成的写入。
+- `concurrency` 按单个服务实例、单个工具计数。超出并发立即返回 `TOOL_BUSY`。取消或超时后，底层任务退出才释放名额。多进程或多个实例各自计数。
+- `output.maxBytes` 按整个成功结果经 JSON.stringify 后的 UTF-8 字节数计算，包括 content 和 structuredContent，不含协议外层、额外元数据及传输封装。`output.text` 可以是字符串或同步摘要函数，只替换文本部分。超限返回 `RESULT_TOO_LARGE`，不截断。该选项限制响应大小，执行和序列化时仍会占用内存。
+
+本地调用失败时抛出带 `code` 的 `ToolError`。开启结果限制后，本地也执行序列化检查，成功仍返回原值。HTTP 与 stdio 统一返回 `isError: true`，文本内容为相同错误码。客户端取消与关闭服务沿用原有传输行为。
+
 ## 运行入口
 
 | 用法 | 行为 |

@@ -1,5 +1,8 @@
 import type { $ZodObject, $ZodShape, $strip, input, output } from 'zod/v4/core'
 import { createServer } from './server.js'
+import type { ToolOutput } from './limits.js'
+
+export { ToolError, type ToolErrorCode, type ToolOutput } from './limits.js'
 
 /** A fresh context for each tool invocation. Only HTTP calls have a request. */
 export type BaseContext = {
@@ -54,6 +57,11 @@ type ToolSpec<S, C, Scopes = readonly string[]> = {
   annotations?: ToolAnnotations
   /** All declared scopes must be granted for discovery and execution. */
   scopes?: Scopes
+  /** Milliseconds from admission, including context setup. */
+  timeout?: number
+  /** Maximum running invocations of this tool on this server instance. */
+  concurrency?: number
+  output?: ToolOutput
   input?: S & Schema
   execute: (input: Parsed<S>, ctx: C) => unknown
 }

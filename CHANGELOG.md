@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.6
+
+- Add opt-in tool timeouts (milliseconds), per-instance concurrency and UTF-8 result limits with optional text summaries. Existing tools keep the same defaults.
+- Use stable `ToolError` codes on local calls and text errors on HTTP and stdio. Timed-out tasks hold their slot until they actually exit. See [execution limits](docs/guide.md#execution-limits).
+
 ## 0.0.5
 
 - Ordinary JSON calls settle with an empty 499 on client abort or shutdown. SSE closes and late tool values are discarded. Pass the tool signal downstream to cancel underlying work.

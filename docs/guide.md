@@ -105,6 +105,35 @@ await mcp.call('source')                    // 'local'
 - Standalone tools infer `ctx.signal` and optional `ctx.request`. For a tool that needs a user, annotate the second argument of `execute` with `AuthenticatedContext<User>` from `@redbao/better-mcp`. HTTP tools can read headers and the URL. The transport owns the request body.
 - Use tool names of 1–128 ASCII letters, digits, dots, hyphens or underscores. Object prototype keys such as `constructor` are reserved.
 
+### Execution limits
+
+```ts
+import { defineMcp } from '@redbao/better-mcp'
+
+const mcp = defineMcp({
+  name: 'inventory',
+  tools: {
+    list: {
+      timeout: 1500,
+      concurrency: 3,
+      output: { maxBytes: 8192, text: 'Inventory summary' },
+      execute: async (_, { signal }) => {
+        signal.throwIfAborted()
+        return { items: ['pen', 'paper'] }
+      },
+    },
+  },
+})
+```
+
+All limits are opt-in. No migration is needed. Use positive integers. Invalid configuration fails at registration.
+
+- `timeout` runs in milliseconds after authorization and input parsing. It includes context setup and execution, up to 2,147,483,647 ms. It does not cover serialization or network writes. A timeout aborts the tool signal and returns `TOOL_TIMEOUT`. Pass the signal to downstream operations. A timer cannot interrupt blocking JavaScript or roll back a write.
+- `concurrency` limits running work per tool on one server instance. Calls beyond the limit immediately fail with `TOOL_BUSY`. A cancelled or timed-out task still occupies its slot until the underlying work settles. Multiple workers have separate budgets.
+- `output.maxBytes` counts the UTF-8 bytes of JSON.stringify on the entire success result, including content and structuredContent, before the protocol envelope, metadata and framing. `output.text` can be a string or synchronous summary function. It replaces only the text. Values over the budget return `RESULT_TOO_LARGE` without truncation. Execution and serialization can still use more memory than the response limit.
+
+Local calls throw `ToolError` with a stable `code` and still return the original value on success. With output limits they also perform the wire serialization check. HTTP and stdio return `isError: true` and the same code as a text block. Client cancellation and server shutdown retain the normal transport behavior.
+
 ## Run the server
 
 | Entry point | Behavior |

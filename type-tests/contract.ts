@@ -11,6 +11,21 @@ defineMcp({ name: 'json', http: { responseMode: 'json' }, tools: {
 defineTool({ annotations: { readOnlyHint: 'yes' }, execute: () => 1 })
 // @ts-expect-error invalid inline tool hint
 defineMcp({ name: 'invalid', tools: { t: { annotations: { destructiveHint: 1 }, execute: () => 1 } } })
+const limited = defineTool({
+  timeout: 100, concurrency: 3, output: { maxBytes: 1024, text: value => String(value) },
+  input: { x: z.number() }, execute: ({ x }) => ({ x }),
+})
+const limitedServer = defineMcp({ name: 'limits', tools: {
+  limited, fast: { timeout: 10, concurrency: 1, output: { maxBytes: 64 }, execute: () => 42 as const },
+} })
+const limitedValue: Promise<{ x: number }> = limitedServer.call('limited', { x: 1 })
+const literal: Promise<42> = limitedServer.call('fast')
+// @ts-expect-error timeout is a number of milliseconds
+defineTool({ timeout: '1s', execute: () => 1 })
+// @ts-expect-error a result size limit counts bytes
+defineTool({ output: { maxBytes: '10' }, execute: () => 1 })
+// @ts-expect-error a summary must return text
+defineTool({ output: { maxBytes: 10, text: () => 5 }, execute: () => 1 })
 const sum = mcp.call('add', { a: 2, b: 3 })
 const d6 = mcp.call('roll')
 const d20 = mcp.call('roll', { sides: 20 })

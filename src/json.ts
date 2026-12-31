@@ -4,6 +4,7 @@ import {
 import type { AuthInfo } from '@modelcontextprotocol/server'
 import { identityOf } from './access.js'
 import type { Invocation } from './lifetime.js'
+import { failureMessage } from './limits.js'
 import { serializeReply } from './result.js'
 import { allowed, listTools, type CompiledTool } from './tools.js'
 import type { Service } from './transport.js'
@@ -109,9 +110,9 @@ async function execute(tool: CompiledTool, id: string | number, args: unknown,
   try {
     const result = await tool.run(input.value, { request, signal, ...identity })
     if (signal.aborted) return ''
-    return serializeReply(id, result, extra)
-  } catch {
-    return failure(`Tool "${tool.name}" failed`)
+    return serializeReply(id, result, extra, tool.output)
+  } catch (error) {
+    return failure(failureMessage(tool.name, error))
   }
 }
 

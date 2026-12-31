@@ -1,5 +1,6 @@
 import { protect, scopesOf } from './access.js'
 import type { AuthPlugin, BaseContext, HttpOptions } from './index.js'
+import { encodeResult } from './result.js'
 import { Lifetime } from './lifetime.js'
 import { createHttpHandler } from './transport.js'
 import { compileTools, type ContextFactory } from './tools.js'
@@ -53,7 +54,9 @@ export function createServer({ name, version = '0.0.1', tools, context, auth, ht
       if (!tool) throw new Error(`Unknown MCP tool "${toolName}"`)
       const invocation = lifetime.begin()
       try {
-        return await tool.run(await tool.parse(input), { signal: invocation.signal })
+        const result = await tool.run(await tool.parse(input), { signal: invocation.signal })
+        if (tool.output) encodeResult(result, tool.output)
+        return result
       } finally {
         invocation.dispose()
       }

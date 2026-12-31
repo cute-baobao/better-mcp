@@ -59,7 +59,10 @@ try {
       name: 'protected',
       http: { responseMode: 'json' },
       auth: apiKey(key => key ? { user: { id: 1 } } : null),
-      tools: { profile: { annotations: { readOnlyHint: true }, execute: (_, ctx) => ctx.user.id.toFixed() } },
+      tools: { profile: {
+        annotations: { readOnlyHint: true }, timeout: 500, concurrency: 3, output: { maxBytes: 256 },
+        execute: (_, ctx) => ctx.user.id.toFixed(),
+      } },
     })
     toHonoHandler(server)
     // @ts-expect-error authentication requires HTTP
@@ -71,8 +74,12 @@ try {
     import assert from 'node:assert/strict'
     import { defineMcp } from '@redbao/better-mcp'
     import { apiKey } from '@redbao/better-mcp/auth'
-    const mcp = defineMcp({ name: 'smoke', tools: { ping: () => 'pong' } })
+    const mcp = defineMcp({ name: 'smoke', tools: {
+      ping: () => 'pong',
+      limit: { timeout: 500, concurrency: 3, output: { maxBytes: 1 }, execute: () => 'too big' },
+    } })
     assert.equal(await mcp.call('ping'), 'pong')
+    await assert.rejects(mcp.call('limit'), { name: 'ToolError', code: 'RESULT_TOO_LARGE' })
     await mcp.close()
     const locked = defineMcp({ name: 'private', auth: apiKey(() => null), tools: {} })
     const missing = await locked.fetch(new Request('https://example.test/mcp', { method: 'POST' }))

@@ -4,6 +4,7 @@ import {
   WebStandardStreamableHTTPServerTransport, type McpHandlerRequestOptions, type McpServerFactory,
 } from '@modelcontextprotocol/server'
 import { identityOf } from './access.js'
+import { failureMessage } from './limits.js'
 import { encodeResult } from './result.js'
 import type { Service } from './transport.js'
 import { allowed, listTools, type CompiledTool } from './tools.js'
@@ -73,9 +74,9 @@ export function createFactory({ name, version, registry, lifetime, requiredScope
         const { signal } = invocation
         try {
           const result = await tool.run(input, request ? { request, signal, ...identity } : { signal })
-          return encodeResult(result)
-        } catch {
-          return { isError: true, content: [{ type: 'text', text: `Tool "${tool.name}" failed` }] }
+          return encodeResult(result, tool.output)
+        } catch (error) {
+          return { isError: true, content: [{ type: 'text', text: failureMessage(tool.name, error) }] }
         } finally {
           invocation.dispose()
         }
