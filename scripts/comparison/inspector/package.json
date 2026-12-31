@@ -1,0 +1,9 @@
+{
+  "name": "compare-inspector",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@modelcontextprotocol/inspector": "2.21.0"
+  }
+}

@@ -1,0 +1,136 @@
+name: Compare MCP servers
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - scripts/comparison/**
+      - .github/workflows/compare.yml
+
+permissions:
+  contents: read
+
+env:
+  # This study reproduces one immutable archive, independent of newer dev changes.
+  CANDIDATE: b0a3eaefef1db7edcf422accb4ff902d7675dd43
+
+jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compare]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Build the pinned release and smoke test all seven echo fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse v0.1.0^{commit})" = "$CANDIDATE"
+          mkdir "$RUNNER_TEMP/source" "$RUNNER_TEMP/pack"
+          git archive "$CANDIDATE" | tar -x -C "$RUNNER_TEMP/source"
+          (
+            cd "$RUNNER_TEMP/source"
+            npm ci --no-fund --no-audit
+            npm pack --silent --ignore-scripts --pack-destination "$RUNNER_TEMP/pack"
+          )
+          export BENCH_TGZ="$RUNNER_TEMP/pack/redbao-better-mcp-0.1.0.tgz"
+          bash scripts/comparison/run.sh quick
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: comparison-fixture
+          path: ${{ runner.temp }}/pack/*.tgz
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  measure:
+    needs: verify
+    name: Measure ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mode: field, runner: macos-15 }
+          - { mode: controls, runner: macos-15 }
+          - { mode: clients, runner: macos-15 }
+          - { mode: drill, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: comparison-fixture
+          path: ${{ runner.temp }}/pack
+          digest-mismatch: error
+      - name: Run independent loopback measurements
+        shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
+          BENCH_OUT: ${{ runner.temp }}/study
+          BENCH_TGZ: ${{ runner.temp }}/pack/redbao-better-mcp-0.1.0.tgz
+        run: |
+          set -euo pipefail
+          mkdir -p "$BENCH_OUT"
+          bash scripts/comparison/run.sh "$MODE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: comparison-${{ matrix.mode }}
+          path: ${{ runner.temp }}/study/*/arena/data/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  capacity:
+    needs: verify
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Run the published baseline and candidate for 15 minutes each
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir capacity
+          docker pull node:22.24.0-bookworm-slim
+          BENCH_IMAGE=$(docker image inspect node:22.24.0-bookworm-slim --format '{{index .RepoDigests 0}}')
+          export BENCH_IMAGE
+          echo "$BENCH_IMAGE" > capacity/image.txt
+          for sha in 091f0c579cfb86d9780fa77c99275c9ea0fbe712 "$CANDIDATE"; do
+            dir="$RUNNER_TEMP/$sha"
+            mkdir "$dir"
+            git archive "$sha" | tar -x -C "$dir"
+            (cd "$dir" && npm ci --no-audit --no-fund)
+            node scripts/bench-container.ts "$dir" 900 | tee "capacity/$sha.jsonl"
+            node scripts/comparison/capacity.mjs "capacity/$sha.jsonl"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: comparison-capacity
+          path: capacity/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true

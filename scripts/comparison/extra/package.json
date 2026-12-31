@@ -1,0 +1,13 @@
+{
+  "name": "compare-extra",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "tmcp": "1.20.1",
+    "@tmcp/transport-http": "0.9.3",
+    "@tmcp/adapter-zod": "0.1.9",
+    "@prefecthq/fastmcp-ts": "1.21.0",
+    "zod": "4.6.7"
+  }
+}
