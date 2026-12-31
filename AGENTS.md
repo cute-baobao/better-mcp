@@ -11,8 +11,9 @@
   If a pull request is open, wait for its CI checks to pass.
 - Once the candidate is stable, the user merges it into `main` and pushes
   `main` for deployment. Only the user may push branches or tags.
-- A push to `main` runs CI. Publishing to npm requires a separate version
-  tag as described in [RELEASING.md](./RELEASING.md).
+- A push to `main` runs CI. Development checkpoint tags verify the
+  package without publishing on push. Follow [RELEASING.md](./RELEASING.md)
+  for a maintainer-approved release from a tagged commit on `main`.
 
 ## Development and validation
 
@@ -40,4 +41,9 @@ entry points. Validate the packed package in an isolated project after export ch
 The npm package is `@redbao/better-mcp`. Keep its CLI name `better-mcp`.
 The unscoped registry package is unrelated.
 Use `npm run test:package -- --out-dir artifacts/release` to keep a tested archive.
-See [release instructions](./RELEASING.md) before making a release.
+Run `npm run test:api` after building and review changes against the
+[compatibility policy](./docs/upgrade.md). Use `npm run docs:build` to check links.
+Run `npm run bench` for six in-process and three HTTP scenarios. See
+[benchmark budgets](./docs/bench.md) and the [Edge matrix](./docs/edge.md).
+See [release instructions](./RELEASING.md) for upgrade rehearsals, development
+checkpoints and stable releases.

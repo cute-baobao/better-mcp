@@ -14,6 +14,30 @@ gh workflow run publish.yml --ref v0.1.0 -f confirm=v0.1.0
 
 The selected tag must match the confirmation, package version and a commit on `main`. Do not delete, move or recreate an existing checkpoint. Publishing earlier checkpoints is optional.
 
+## Rehearse a 0.1.x upgrade
+
+Use a clean checkout and trusted local tags for `v0.0.4` and `v0.0.9`. The historical builds run npm lifecycle scripts. Run the following from the project root. Keep the generated reports and archives for review. The upgrade tests check the SHA-512 of each installed local archive against its lock entry.
+
+```sh
+set -eu
+npm ci
+npm run test:api
+npm run docs:build
+mkdir -p artifacts/validation artifacts/release
+npm run test:package -- --out-dir artifacts/release
+version=$(node -p 'require("./package.json").version')
+file="artifacts/release/redbao-better-mcp-$version.tgz"
+npm run test:upgrade -- --from-tags --archive "$file" --report artifacts/validation/upgrade.json
+npm run test:edge -- --archive "$file" --report artifacts/validation/edge.json
+npm run --silent bench -- --baseline v0.0.9 --calls 12000 --capacity --json > artifacts/validation/bench.json
+```
+
+Use a local [workerd binary](./docs/edge.md#reproduce) and [Docker with cgroup v2](./docs/bench.md#capacity-is-a-separate-test). For later patches also compare against the immediately preceding trusted tag. Review the [compatibility policy](./docs/upgrade.md) and the changelog. The upgrade fixtures are the original local, Hono + Better Auth and stdio examples. The bilingual quick starts use a free loopback port and close it after verification.
+
+The tag check pins both historical commits, builds them in temporary directories and uploads `upgrade-report` for 0.1.x. To reuse archived packages locally, replace `--from-tags` with `--baseline <0.0.4.tgz> --previous <0.0.9.tgz>` in the same checkout. Tag pushes also record an unpaired `http-benchmark` trend. Use local paired results for the performance decision.
+
+Open `artifacts/site/index.html` or `artifacts/site/index.zh-CN.html` to review the site. The CI package job checks the inventory, validates local links, and uploads `docs-site` separately from the npm package. This job does not deploy a website.
+
 ## Set up npm Trusted Publishing
 
 The first public version needs an npm maintainer. Publish a verified archive from an authenticated npm CLI with `npm publish ./path/to/redbao-better-mcp-0.0.1.tgz --access public --ignore-scripts` only if that version has never been published.
@@ -54,7 +78,7 @@ tar -tzf "$file"
 npm publish "$file" --dry-run --access public --ignore-scripts
 ```
 
-3. Merge the version change to `main`. From the intended release commit on `main`, the maintainer creates and pushes only the corresponding tag.
+3. Merge the version change to `main` preserving ancestry and verify CI. For an existing tag use the [checkpoint procedure](#development-checkpoints) and skip the commands below. Only for an untagged release, the maintainer creates and pushes the corresponding tag from the intended commit on `main`.
 
 ```sh
 version=$(node -p 'require("./package.json").version')

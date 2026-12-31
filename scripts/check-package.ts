@@ -45,7 +45,7 @@ try {
   install(join(cwd, pkg.filename), 'zod@4')
   for (const optional of [
     'h3', 'hono', 'express', 'fastify', 'koa', 'next', 'nuxt', 'mcp-test-lab',
-    'better-auth', '@better-auth/mcp', 'jose', '@clerk/backend', '@auth/core', 'bun-types', 'esbuild',
+    'better-auth', '@better-auth/mcp', 'jose', '@clerk/backend', '@auth/core', 'bun-types', 'esbuild', 'marked',
   ]) {
     assert.equal(existsSync(join(cwd, 'node_modules', optional)), false, optional)
   }

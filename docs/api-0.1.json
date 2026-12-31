@@ -1,0 +1,187 @@
+{
+  "name": "@redbao/better-mcp",
+  "format": "module",
+  "node": ">=22.18.0",
+  "bin": {
+    "better-mcp": "dist/cli/index.js"
+  },
+  "surface": {
+    ".": {
+      "values": [
+        "ToolError",
+        "defineMcp",
+        "defineMiddleware",
+        "defineTool"
+      ],
+      "types": [
+        "AuthIdentity",
+        "AuthPlugin",
+        "AuthenticatedContext",
+        "BaseContext",
+        "HttpOptions",
+        "HttpServer",
+        "McpHttpHandler",
+        "Middleware",
+        "MiddlewareContext",
+        "Next",
+        "Server",
+        "ToolAnnotations",
+        "ToolError",
+        "ToolErrorCode",
+        "ToolOutput"
+      ]
+    },
+    "./edge": {
+      "values": [
+        "ToolError",
+        "defineMcp",
+        "defineMiddleware",
+        "defineTool"
+      ],
+      "types": [
+        "AuthIdentity",
+        "AuthPlugin",
+        "AuthenticatedContext",
+        "BaseContext",
+        "EdgeServer",
+        "HttpOptions",
+        "McpHttpHandler",
+        "Middleware",
+        "MiddlewareContext",
+        "Next",
+        "ToolAnnotations",
+        "ToolError",
+        "ToolErrorCode",
+        "ToolOutput"
+      ]
+    },
+    "./middleware": {
+      "values": [
+        "audit",
+        "rateLimit",
+        "trace"
+      ],
+      "types": [
+        "AuditEvent"
+      ]
+    },
+    "./auth": {
+      "values": [
+        "apiKey",
+        "bearer",
+        "defineAuth"
+      ],
+      "types": [
+        "AuthIdentity",
+        "AuthOptions",
+        "AuthPlugin",
+        "AuthenticatedContext",
+        "MaybePromise",
+        "SessionOptions",
+        "VerifyCredential"
+      ]
+    },
+    "./better-auth": {
+      "values": [
+        "betterAuth"
+      ],
+      "types": []
+    },
+    "./better-auth/oauth": {
+      "values": [
+        "betterAuthOAuth"
+      ],
+      "types": []
+    },
+    "./auth/jwt": {
+      "values": [
+        "jwt"
+      ],
+      "types": [
+        "JwtOptions"
+      ]
+    },
+    "./clerk": {
+      "values": [
+        "clerk"
+      ],
+      "types": []
+    },
+    "./auth-js": {
+      "values": [
+        "authJs"
+      ],
+      "types": []
+    },
+    "./hono": {
+      "values": [
+        "toHonoHandler"
+      ],
+      "types": []
+    },
+    "./express": {
+      "values": [
+        "toExpressHandler"
+      ],
+      "types": []
+    },
+    "./fastify": {
+      "values": [
+        "toFastifyHandler"
+      ],
+      "types": []
+    },
+    "./koa": {
+      "values": [
+        "toKoaHandler"
+      ],
+      "types": []
+    },
+    "./next-js": {
+      "values": [
+        "toNextJsHandler"
+      ],
+      "types": []
+    },
+    "./nuxt": {
+      "values": [
+        "toNuxtHandler"
+      ],
+      "types": []
+    },
+    "./node": {
+      "values": [
+        "toNodeHandler"
+      ],
+      "types": []
+    }
+  },
+  "toolErrorCodes": [
+    "RESULT_TOO_LARGE",
+    "TOOL_BUSY",
+    "TOOL_REJECTED",
+    "TOOL_TIMEOUT"
+  ],
+  "commands": [
+    "init",
+    "agent-init",
+    "inspect",
+    "list tools",
+    "call <name> [--args JSON|-]",
+    "cases [file.json]",
+    "snapshot",
+    "diff <snapshot.json>",
+    "doctor",
+    "validate",
+    "explain <name>",
+    "export",
+    "generate cases [--tool <name>] [--out <new-file.json>]"
+  ],
+  "options": [
+    "--entry <file> | --url <endpoint>",
+    "--protocol auto|legacy|modern",
+    "--timeout <ms>",
+    "--json",
+    "--version"
+  ]
+}

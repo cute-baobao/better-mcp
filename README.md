@@ -1,6 +1,6 @@
 # better-mcp
 
-[简体中文](./README.zh-CN.md) · [Guide](./docs/guide.md) · [npm](https://www.npmjs.com/package/@redbao/better-mcp) · [CI](https://github.com/cute-baobao/better-mcp/actions/workflows/ci.yml) · [MIT](./LICENSE)
+[简体中文](./README.zh-CN.md) · [Guide](./docs/guide.md) · [Upgrade](./docs/upgrade.md) · [Benchmarks](./docs/bench.md) · [npm](https://www.npmjs.com/package/@redbao/better-mcp) · [CI](https://github.com/cute-baobao/better-mcp/actions/workflows/ci.yml) · [MIT](./LICENSE)
 
 Define MCP tools once in TypeScript. Use the same typed functions in tests, on an HTTP route or over stdio.
 
@@ -72,6 +72,10 @@ const counters = defineMcp({
 
 JSON mode also accepts `application/json`, `*/*` or a missing Accept header for legacy POSTs. A successful batch stays an array even with one reply. Notifications can return an empty 202. Check the status before reading JSON. Modern requests still need matching protocol headers and a valid envelope. Use the default for progress updates.
 
+### Optional extensions
+
+Use [middleware](./docs/plugins.md) for tracing or rejection and [execution limits](./docs/guide.md#execution-limits) to bound work. For a Fetch-only runtime see the [Edge entry](./docs/edge.md). Check the [0.1.x compatibility matrix](./docs/upgrade.md#compatibility-matrix) before adopting a new runtime.
+
 ## Results and errors
 
 Local calls return the original value or reject. Over MCP, JSON objects produce both text and `structuredContent`. Arrays use `{ items: [...] }`. Scalars produce text and `undefined` produces empty content. Validation reports field errors. Execution and serialization failures hide internal details.
@@ -100,4 +104,4 @@ npx skills add cute-baobao/better-mcp --skill better-mcp
 
 ## Development
 
-In the checkout run `npm ci`, `npm test` and `npm run --silent test:lab`. Run `npm run bench:http -- json --calls=1000 --tools=4` to measure throughput, RSS and heap use. See the [benchmark guide](./docs/guide.md#http-memory-benchmark) for realistic container checks and [release instructions](./RELEASING.md) for CI and npm verification.
+In the checkout run `npm ci`, `npm test` and `npm run --silent test:lab`. Run `npm run bench` for all six in-process paths and three HTTP scenarios. See [how to compare tags and check 128 MiB capacity](./docs/bench.md). Build the bilingual documentation with `npm run docs:build` and open `artifacts/site/index.html`. Follow the [release instructions](./RELEASING.md) for CI and npm verification.

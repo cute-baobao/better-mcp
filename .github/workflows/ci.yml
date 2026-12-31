@@ -41,7 +41,9 @@ jobs:
         run: npm run --silent test:lab
 
   benchmark:
-    if: github.event_name == 'workflow_dispatch' && github.workflow == 'CI'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.workflow == 'CI') ||
+      (github.event_name == 'push' && github.ref_type == 'tag')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -59,6 +61,8 @@ jobs:
           name: http-benchmark
           path: benchmark.json
           if-no-files-found: error
+          retention-days: 7
+          overwrite: true
 
   package:
     name: Verify npm package
@@ -102,6 +106,17 @@ jobs:
           fi
           echo "publishable=true" >> "$GITHUB_OUTPUT"
       - run: npm ci
+      - name: Verify public API and documentation links
+        run: |
+          npm run test:api
+          npm run docs:build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site
+          path: artifacts/site/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
       - name: Install and exercise the packed artifact in a clean project
         id: pack
         shell: bash
@@ -110,6 +125,17 @@ jobs:
           npm run test:package -- --out-dir "$RUNNER_TEMP/package"
           digest=$(openssl dgst -sha512 -binary "$RUNNER_TEMP"/package/*.tgz | openssl base64 -A)
           echo "integrity=sha512-$digest" >> "$GITHUB_OUTPUT"
+      - name: Rehearse upgrades from trusted tags using the verified archive
+        if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v0.1.')
+        run: npm run test:upgrade -- --from-tags --archive "$RUNNER_TEMP"/package/*.tgz --report "$RUNNER_TEMP/upgrade-report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v0.1.')
+        with:
+          name: upgrade-report
+          path: ${{ runner.temp }}/upgrade-report.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
       - name: Verify the same tarball on Node and workerd without Node compatibility
         shell: bash
         run: |

@@ -1,6 +1,6 @@
 # better-mcp
 
-[English](./README.md) · [使用指南](./docs/guide.zh-CN.md) · [npm](https://www.npmjs.com/package/@redbao/better-mcp) · [CI](https://github.com/cute-baobao/better-mcp/actions/workflows/ci.yml) · [MIT](./LICENSE)
+[English](./README.md) · [使用指南](./docs/guide.zh-CN.md) · [升级](./docs/upgrade.zh-CN.md) · [性能基准](./docs/bench.zh-CN.md) · [npm](https://www.npmjs.com/package/@redbao/better-mcp) · [CI](https://github.com/cute-baobao/better-mcp/actions/workflows/ci.yml) · [MIT](./LICENSE)
 
 用 TypeScript 定义一次 MCP 工具，同一套工具可以在测试里直接调用、挂到 HTTP 路由，或通过 stdio 提供给客户端。
 
@@ -72,6 +72,10 @@ const counters = defineMcp({
 
 旧版 POST 在 JSON 模式下也接受 `application/json`、`*/*` 或缺省的 Accept 头。批量请求即使只有一条回复也保留数组。通知可能返回空的 202，读取 JSON 前先检查状态码。现代协议仍需有效的元数据和匹配的请求头。需要中途进度通知时使用默认模式。
 
+### 可选扩展
+
+用[中间件](./docs/plugins.zh-CN.md)做追踪和调用拦截，用[执行限制](./docs/guide.zh-CN.md#工具执行限制)控制资源。只需要 Fetch 的运行时可以选用 [Edge 入口](./docs/edge.zh-CN.md)。更换运行时前先核对 [0.1.x 兼容性矩阵](./docs/upgrade.zh-CN.md#兼容性矩阵)。
+
 ## 返回值与错误
 
 本地调用保留原始值和异常。通过 MCP 返回对象时，结果同时包含文本与 `structuredContent`。数组会包装为 `{ items: [...] }`，标量返回文本，`undefined` 返回空内容。输入校验会提示出错字段，执行和序列化错误会隐藏内部细节。
@@ -100,4 +104,4 @@ npx skills add cute-baobao/better-mcp --skill better-mcp
 
 ## 开发验证
 
-在仓库里依次运行 `npm ci`、`npm test` 和 `npm run --silent test:lab`。使用 `npm run bench:http -- json --calls=1000 --tools=4` 测吞吐、RSS 和堆内存。容器验证方法见[内存基准](./docs/guide.zh-CN.md#http-内存基准)，CI 与 npm 发布流程见[维护者指南](./RELEASING.md)。
+在仓库里依次运行 `npm ci`、`npm test` 和 `npm run --silent test:lab`。执行 `npm run bench` 统一测试六条进程内路径和三个 HTTP 场景，详见[标签对比和 128 MiB 容量测试](./docs/bench.zh-CN.md)。用 `npm run docs:build` 构建双语站点后，打开 `artifacts/site/index.zh-CN.html`。CI 与 npm 发布流程见[维护者指南](./RELEASING.md)。

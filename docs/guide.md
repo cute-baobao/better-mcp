@@ -1,6 +1,6 @@
 # Using better-mcp
 
-[Quick start](../README.md) · [简体中文](./guide.zh-CN.md)
+[Quick start](../README.md) · [Plugins](./plugins.md) · [Benchmarks](./bench.md) · [Upgrade](./upgrade.md) · [简体中文](./guide.zh-CN.md)
 
 ## Try it
 

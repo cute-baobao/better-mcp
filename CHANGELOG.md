@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0
+
+- Define the [0.1.x compatibility policy and upgrade path](docs/upgrade.md). All 0.0.4 public entries remain. Applications using the new option names for custom metadata should move those values out of tool definitions. Runtime and declaration files remain unchanged from 0.0.9.
+- Track the [public API](docs/api-0.1.json) in CI. Rehearse local, Hono + Better Auth and stdio upgrades from 0.0.4 against the packed archive. Tag pushes upload an upgrade report and an HTTP benchmark trend.
+- Build a bilingual documentation site with checked links, [plugin examples](docs/plugins.md), [paired measurements](docs/bench.md) and runtime support levels. The site is a downloadable CI artifact.
+
 ## 0.0.9
 
 - Add the Fetch-only `@redbao/better-mcp/edge` subpath. The main entry keeps its Node features and the two entries share the same HTTP service.
