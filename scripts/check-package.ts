@@ -120,6 +120,10 @@ try {
   `)
   assert.equal(JSON.parse(node(npm, 'exec', '--offline', '--no', '--', manifest.name, '--version')).result.version, manifest.version)
   assert.equal(cli('--version').result.version, manifest.version)
+  assert.equal(cli('validate').result.importsEntry, true)
+  assert.throws(() => cli('doctor'), error =>
+    error instanceof Error && 'status' in error && error.status === 2 &&
+    'stdout' in error && JSON.parse(String(error.stdout)).result.diagnostics[0].code === 'TEST_LAB_MISSING')
   assert.throws(() => cli('inspect'), error =>
     error instanceof Error && 'status' in error && error.status === 2 &&
     'stdout' in error && JSON.parse(String(error.stdout)).error.message.includes('mcp-test-lab'))
@@ -151,6 +155,29 @@ try {
   assert.equal(cli('inspect').result.server.name, 'calculator')
   assert.equal(cli('cases').result.passed, 4)
   assert.equal(cli('call', 'add', '--args', '{"a":24,"b":18}').result.content[0].text, '42')
+  assert.equal(cli('doctor').ok, true)
+  const before = cli('export')
+  assert.deepEqual(before.result.tools, cli('inspect').result.tools)
+  assert.deepEqual(cli('explain', 'add').result.tool, before.result.tools.find((t: { name: string }) => t.name === 'add'))
+  const draft = cli('generate', 'cases', '--tool', 'add', '--out', 'draft.json').result
+  assert.deepEqual(draft.manual, [])
+  const reviewed = JSON.parse(readFileSync(join(cwd, 'draft.json'), 'utf8'))
+  assert.deepEqual(reviewed[0].params, { name: 'add', arguments: { a: 1, b: 1 } })
+  assert.deepEqual(reviewed.map((c: { expect: { kind: string } }) => c.expect.kind),
+    ['success', 'tool_error', 'tool_error', 'rpc_error'])
+  reviewed[0].expect.equals = { '/result/content/0/text': '2' }
+  writeFileSync(join(cwd, 'reviewed.json'), JSON.stringify(reviewed))
+  assert.equal(cli('cases', 'reviewed.json').result.passed, 4)
+  writeFileSync(join(cwd, 'before.json'), JSON.stringify(before))
+  assert.equal(cli('diff', 'before.json').ok, true)
+  const definition = join(cwd, 'mcp.ts')
+  writeFileSync(definition, readFileSync(definition, 'utf8').replace('ping:', 'pingNext:'))
+  assert.throws(() => cli('diff', 'before.json'), error => {
+    if (!(error instanceof Error && 'status' in error && error.status === 1 && 'stdout' in error)) return false
+    assert.deepEqual(JSON.parse(String(error.stdout)).result, { added: ['pingNext'], removed: ['ping'], changed: [] })
+    return true
+  })
+  console.log('Verified doctor, validation, export, explanation, 4 reviewed Test Lab drafts and contract changes.')
   if (values['out-dir']) {
     const dir = resolve(values['out-dir'])
     mkdirSync(dir, { recursive: true })

@@ -3,6 +3,7 @@ import type { StandardSchemaWithJSON, Tool } from '@modelcontextprotocol/server'
 import { parseAsync, strictObject, toJSONSchema, ZodError, type ZodRawShape } from 'zod'
 import { $ZodObject, $ZodType } from 'zod/v4/core'
 import type { BaseContext } from './index.js'
+import { DefinitionError, validName } from './definition.js'
 import { outputOptions, withLimits } from './limits.js'
 import { layers, runMiddleware, type Middleware } from './middleware.js'
 import { scopesOf, type identityOf } from './access.js'
@@ -28,8 +29,8 @@ const emptyInput = strictObject({})
 const emptyJson = toJSONSchema(emptyInput, { io: 'input' })
 
 function compileTool(name: string, definition: unknown, global: readonly Middleware[], context?: ContextFactory) {
-  if (!/^[A-Za-z0-9_.-]{1,128}$/.test(name) || name in Object.prototype) {
-    throw new TypeError(`Invalid or reserved MCP tool name "${name}"`)
+  if (!validName(name)) {
+    throw new DefinitionError('INVALID_TOOL_NAME', name, `Invalid or reserved MCP tool name "${name}"`)
   }
   const spec = typeof definition === 'function'
     ? { execute: () => definition() }
@@ -50,8 +51,15 @@ function compileTool(name: string, definition: unknown, global: readonly Middlew
     ...(annotations && { annotations: annotations.data }),
   }
 
-  const schema = inputSchema(spec.input)
-  const json = schema === emptyInput ? emptyJson : toJSONSchema(schema, { io: 'input' })
+  let schema: $ZodObject
+  let json: typeof emptyJson
+  try {
+    schema = inputSchema(spec.input)
+    json = schema === emptyInput ? emptyJson : toJSONSchema(schema, { io: 'input' })
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : 'Invalid input schema'
+    throw new DefinitionError('INVALID_SCHEMA', name, message, cause)
+  }
   const parse = (raw: unknown = {}) => parseAsync(schema, raw)
 
   async function validate(raw: unknown) {
@@ -124,7 +132,8 @@ export function compileTools(tools: unknown, context?: ContextFactory, middlewar
       registry.set(name, compileTool(name, definition, global, context))
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Invalid tool definition'
-      throw new TypeError(`Cannot register "${name}": ${message}`, { cause })
+      const code = cause instanceof DefinitionError ? cause.code : 'INVALID_TOOL'
+      throw new DefinitionError(code, name, `Cannot register "${name}": ${message}`, cause)
     }
   }
   return registry

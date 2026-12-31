@@ -11,8 +11,8 @@ const cli = resolve(import.meta.dirname, '../dist/cli/index.js')
 const entry = resolve(import.meta.dirname, '../examples/mcp.ts')
 
 async function fixture(t: TestContext) {
-  // Keep the fixture in this package scope for ESM self-references and Zod resolution.
-  const dir = await mkdtemp(join(import.meta.dirname, 'agent project-'))
+  // Keep ESM self-references in scope without adding transient files to the test TypeScript project.
+  const dir = await mkdtemp(join(import.meta.dirname, '..', 'agent project-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   return dir
 }
@@ -180,4 +180,158 @@ test('HTTP CLI uses Test Lab with the current identity for discovery, calls, cas
   editor = true
   assert.deepEqual((await check(['diff', 'snapshot.json'], 1)).result.added, ['rename'])
   assert.equal((await check(['cases'])).result.passed, 1)
+})
+
+test('doctor and validate classify configuration without echoing arbitrary import errors', { timeout: 30000 }, async t => {
+  const dir = await fixture(t)
+  const file = join(dir, 'mcp.ts')
+  const check = async (code: number, issue: string, location: string, source?: string) => {
+    if (source) await writeFile(file, source)
+    const report = await run(dir, ['doctor'], code)
+    const message = report.result.diagnostics[0]
+    assert.equal(message.code, issue)
+    assert.equal(message.severity, code ? 'error' : 'warning')
+    assert.equal(message.location, location)
+    assert.ok(message.fix.length)
+    assert.doesNotMatch(JSON.stringify(report), /private-import|private-path/)
+  }
+  await check(2, 'ENTRY_NOT_FOUND', '--entry')
+  const valid = "import { defineMcp } from '@redbao/better-mcp';"
+  const tools = (value: string) => valid + "export const mcp = defineMcp({ name: 'app', tools: " + value + ' })'
+  await check(2, 'IMPORT_FAILED', '--entry', "console.log('private-import'); throw new Error('private-import')")
+  await check(2, 'MODULE_NOT_FOUND', '--entry', "import 'private-path-missing'")
+  await check(1, 'INVALID_EXPORT', '--entry', 'export const mcp = { stdio() {} }')
+  await check(1, 'INVALID_TOOL_NAME', 'tools.bad name', tools("{ 'bad name': () => 1 }"))
+  await check(1, 'INVALID_TOOL', 'tools.missing', tools('{ missing: {} }'))
+  await check(1, 'INVALID_SCHEMA', 'tools.read.input', tools("{ read: { input: { x: 'wrong' }, execute() {} } }"))
+  await check(1, 'AUTH_REQUIRED', 'tools.save', tools("{ save: { scopes: ['write'], execute() {} } }"))
+  await check(0, 'ANNOTATIONS_MISSING', 'tools.read.annotations', tools('{ read: () => 1 }'))
+  const healthy = tools('{ read: { annotations: { readOnlyHint: true }, execute() {} } }')
+  await writeFile(file, healthy)
+  const report = await run(dir, ['doctor'])
+  assert.deepEqual(report.result, { importsEntry: true, diagnostics: [] })
+  await writeFile(file, 'await new Promise(() => setInterval(() => {}, 1000))')
+  const timeout = await run(dir, ['validate', '--timeout', '100'], 2)
+  assert.equal(timeout.result.diagnostics[0].code, 'IMPORT_TIMEOUT')
+  await run(dir, ['validate', '--timeout', '-1'], 2)
+})
+
+test('validate pinpoints the invalid definition without executing or listing protected tools', async t => {
+  const dir = await fixture(t)
+  const file = join(dir, 'mcp.ts')
+  for (const [code, source] of [
+    ['INVALID_SCHEMA', "{ read: { input: { q: 'wrong' }, execute() {} } }"],
+    ['INVALID_TOOL_NAME', '{ constructor: () => 1 }'],
+    ['AUTH_REQUIRED', "{ write: { scopes: ['edit'], execute() {} } }"],
+  ]) {
+    await writeFile(file, "import { defineMcp } from '@redbao/better-mcp'; export default defineMcp({ name: 'app', tools: " + source + ' })')
+    const report = await run(dir, ['validate'], 1)
+    assert.equal(report.result.diagnostics[0].code, code)
+    assert.equal(report.kind, 'check_failed')
+    assert.equal(report.result.importsEntry, true)
+  }
+  await writeFile(file, `
+    import { defineMcp } from '@redbao/better-mcp'
+    import { bearer } from '@redbao/better-mcp/auth'
+    export default defineMcp({ name: 'app', auth: bearer(() => null), tools: { hiddenName: () => 1 } })
+  `)
+  for (const command of ['doctor', 'validate']) {
+    const report = await run(dir, [command])
+    assert.equal(report.result.diagnostics[0].code, 'AUTH_HTTP_ONLY')
+    assert.doesNotMatch(JSON.stringify(report), /hiddenName/)
+  }
+})
+
+test('agent commands call no tools, create exclusive drafts and replay reviewed cases', { timeout: 30000 }, async t => {
+  const dir = await fixture(t)
+  const file = join(dir, 'draft.json')
+  const counter = join(dir, 'writes')
+  await writeFile(counter, '')
+  await writeFile(join(dir, 'mcp.ts'), `
+    import { defineMcp } from '@redbao/better-mcp'
+    import { z } from 'zod'
+    import { appendFileSync } from 'node:fs'
+    console.log('top-level log')
+    export default defineMcp({ name: 'app', tools: {
+      add: {
+        annotations: { readOnlyHint: false },
+        input: { a: z.number(), b: z.number() },
+        execute: ({a, b}) => { appendFileSync(${JSON.stringify(counter)}, 'x'); return a + b },
+      },
+      lookup: { input: { id: z.string().regex(/^[a-z]{5}$/) }, execute: () => 0 },
+    } })
+  `)
+  for (const cmd of ['doctor', 'validate']) await run(dir, [cmd])
+  const inspect = await run(dir, ['inspect'])
+  const exported = await run(dir, ['export'])
+  assert.deepEqual(exported, await run(dir, ['export']))
+  assert.deepEqual(exported.result.tools, inspect.result.tools)
+  assert.deepEqual((await run(dir, ['explain', 'add'])).result.tool, inspect.result.tools[0])
+  await run(dir, ['explain', 'missing'], 1)
+  const manual = await run(dir, ['generate', 'cases', '--tool', 'lookup'])
+  assert.deepEqual(manual.result.manual, ['lookup/id'])
+  assert.equal(manual.result.cases[0].params.arguments.id, '<REVIEW>')
+  const generated = await run(dir, ['generate', 'cases', '--tool', 'add', '--out', file])
+  assert.equal(generated.result.requiresReview, true)
+  assert.deepEqual(generated.result.manual, [])
+  const data = await readFile(file, 'utf8')
+  assert.deepEqual(JSON.parse(data), generated.result.cases)
+  assert.deepEqual(generated.result.cases.map((c: { expect: { kind: string } }) => c.expect.kind),
+    ['success', 'tool_error', 'tool_error', 'rpc_error'])
+  await run(dir, ['generate', 'cases', '--out', file], 2)
+  const link = join(dir, 'link.json')
+  await symlink(file, link)
+  await run(dir, ['generate', 'cases', '--out', link], 2)
+  assert.equal(await readFile(file, 'utf8'), data)
+  assert.equal(await readFile(counter, 'utf8'), '')
+  const reviewed = JSON.parse(data)
+  assert.deepEqual(reviewed[0].params, { name: 'add', arguments: { a: 1, b: 1 } })
+  reviewed[0].expect.equals = { '/result/content/0/text': '2' }
+  await writeFile(file, JSON.stringify(reviewed))
+  assert.equal((await run(dir, ['cases', file])).result.passed, 4)
+  assert.equal(await readFile(counter, 'utf8'), 'x')
+})
+
+test('authorized HTTP catalog drives diagnostics, explain, export and drafts with no hidden names', { timeout: 30000 }, async t => {
+  const dir = await fixture(t)
+  const key = randomBytes(32).toString('hex')
+  let calls = 0
+  const mcp = defineMcp({
+    name: 'scoped', auth: bearer(token => token === key ? { user: {}, scopes: ['read'] } : null),
+    tools: {
+      read: { annotations: { readOnlyHint: true }, execute: () => ++calls },
+      hiddenWrite: { scopes: ['write'], execute: () => ++calls },
+    },
+  })
+  t.after(() => mcp.close())
+  await mcp.listen(0)
+  const base = ['--url', mcp.url!]
+  const check = async (args: string[], code = 0) => {
+    const report = await run(dir, [...base, ...args], code, '', { MCP_LAB_BEARER: key })
+    assert.doesNotMatch(JSON.stringify(report), /hiddenWrite/)
+    return report
+  }
+  const denied = await run(dir, [...base, 'doctor'], 2)
+  assert.equal(denied.result.diagnostics[0].code, 'DISCOVERY_FAILED')
+  for (const cmd of ['doctor', 'validate']) {
+    const report = await check([cmd])
+    assert.deepEqual(report.result, { importsEntry: false, diagnostics: [] })
+  }
+  const { result } = await check(['inspect'])
+  assert.deepEqual((await check(['export'])).result.tools, result.tools)
+  assert.deepEqual((await check(['explain', 'read'])).result.tool, result.tools[0])
+  await check(['explain', 'hiddenWrite'], 1)
+  await check(['generate', 'cases', '--tool', 'hiddenWrite'], 1)
+  const generated = await check(['generate', 'cases'])
+  assert.equal(generated.result.cases.length, 2)
+  assert.equal(calls, 0)
+})
+
+test('new commands reject invalid flags and positional arguments with exit 2', async t => {
+  const dir = await fixture(t)
+  for (const args of [['doctor', 'other'], ['validate', '--protocol', 'modern'], ['explain'], ['export', 'all'],
+    ['generate', 'other'], ['generate', 'cases', '--tool', ''], ['inspect', '--out', 'new.json']]) {
+    await run(dir, args, 2)
+  }
+  assert.deepEqual(await readdir(dir), [])
 })

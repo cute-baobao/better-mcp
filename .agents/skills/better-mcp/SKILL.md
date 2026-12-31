@@ -36,6 +36,29 @@ the environment. Use `cases` for a direct denied call since `call` checks
 discovery first. Check 401, 403, zero writes on denial and the visible tools
 for each identity. Compare snapshots for the same identity.
 
+## Diagnose and generate drafts
+
+First verify the entry is trusted. Local checks execute its top-level code.
+Run `doctor` for setup and annotation advice and `validate` for registration
+errors. Read `result.importsEntry` and each diagnostic's code, location,
+severity and fix. A local validation does not require MCP Test Lab. For a
+protected entry use `--url` to inspect one authorized test identity.
+
+```sh
+npx --no-install @redbao/better-mcp doctor
+npx --no-install @redbao/better-mcp validate
+npx --no-install @redbao/better-mcp explain add
+npx --no-install @redbao/better-mcp export
+npx --no-install @redbao/better-mcp generate cases --tool add --out draft.json
+```
+
+These commands never call a business tool. Use a fresh output file. Check
+`result.manual`, replace all `<REVIEW>` placeholders, verify the selected tools
+and side effects, then add expected values. For the starter's add(1, 1),
+assert `/result/content/0/text` equals `"2"`. Only replay reviewed files in an
+authorized isolated project with `cases draft.json`. A reviewed `export`
+document is also a valid baseline for `diff`.
+
 ## Check a change
 
 Use `--entry path/to/mcp.ts` for a custom definition. Node must be able to import

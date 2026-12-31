@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.8
+
+- Add `doctor`, `validate`, `explain`, `export` and `generate cases` to the CLI. Existing commands and exit codes stay available. Local validation imports trusted code in a child and returns structured diagnostics.
+- Use discovery with the current identity to read tools and generate drafts without invoking business logic. Draft writes are exclusive. Review placeholders, effects and assertions before Test Lab replay. See the [agent guide](docs/guide.md#diagnostics-and-case-drafts).
+
 ## 0.0.7
 
 - Wrap validated calls with global and per-tool middleware. Keep verified identity, signal and request separate from inferred extensions. A short circuit returns `TOOL_REJECTED`. A repeated `next()` never replays business work.

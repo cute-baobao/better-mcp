@@ -53,6 +53,30 @@ npx --no-install @redbao/better-mcp diff before.json
 - 可以通过 `--protocol legacy|modern|auto` 选择协议，`--timeout 5000` 设置每次操作的超时毫秒数。工具的返回值可能包含敏感信息。
 - 需要可视化调试时，在本仓库执行 `npx --no-install mcp-test-lab --config examples/lab.json`，在 stdio 中选择 `tabletop`。同一份 [回归用例](../examples/mcp-cases.json) 也可以用 Test Lab 的 `cases ... --url` 验证本地 HTTP 路由。
 
+### 诊断与生成测试草稿
+
+```sh
+npx --no-install @redbao/better-mcp doctor
+npx --no-install @redbao/better-mcp validate
+npx --no-install @redbao/better-mcp explain add
+npx --no-install @redbao/better-mcp export
+npx --no-install @redbao/better-mcp generate cases --tool add --out draft.json
+```
+
+仅使用可信入口。本地检查会导入模块并执行顶层代码，请把监听端口、启动 stdio 等操作拆到其他文件。诊断子进程隔离标准输出并丢弃启动日志，不能作为安全沙箱。定义和 CLI 应使用同一份已安装的 better-mcp。本地校验受保护定义时不会列出私有工具。要检查指定身份能看到的契约，请用 `--url` 连接有权访问的测试端点。
+
+| 命令 | 结果 |
+| --- | --- |
+| `doctor` | 检查 Test Lab 安装与入口定义。每项诊断包含稳定代码、位置、严重程度和修复建议。缺少注解只提醒。 |
+| `validate` | 校验注册、Schema 和权限配置。本地校验不依赖 Test Lab。`result.importsEntry` 表示是否尝试导入本地入口。使用 `--url` 时只能检查可见契约。 |
+| `explain <name>` | 返回 `result.tool`。不存在和无权查看的工具都返回 `TOOL_NOT_FOUND`。 |
+| `export` | 通过发现请求返回可见的 `result.tools`。把 JSON 保存到新文件可作为 `diff` 基线。 |
+| `generate cases` | 返回 `result.cases`、需要人工填写的 `manual` 路径和 `requiresReview`。用 `--tool` 选择可见工具，`--out` 只创建新的 Test Lab JSON 文件。 |
+
+这五条命令都不会调用业务工具。草稿覆盖正常输入、缺少必填字段、类型错误及未知工具，具体取决于 Schema。生成值仅供参考。先审阅副作用和权限，替换 `<REVIEW>`，再补充断言。比如脚手架生成的 add(1, 1)，可在第一项 `expect` 中加入 `"equals": { "/result/content/0/text": "2" }`。审阅后再在隔离项目执行 `npx --no-install @redbao/better-mcp cases draft.json`。Test Lab 每份文件最多接受 200 个用例。
+
+每条命令的标准输出只有一份 JSON。成功退出 0，校验失败或契约变更退出 1，参数或环境问题退出 2。诊断可能同时给出多项问题，先解决阻塞错误再回放。
+
 ## 定义工具
 
 无参工具直接写函数。需要描述、参数校验或上下文时，改用带 `execute` 的对象。拆文件时再用 `defineTool` 保留推导。

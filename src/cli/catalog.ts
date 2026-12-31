@@ -2,10 +2,16 @@ import { readFile } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { CliError } from './lab.js'
 
-type Tool = { name: string; inputSchema: object }
+export type Tool = {
+  name: string
+  inputSchema: Record<string, unknown>
+  description?: string
+  annotations?: Record<string, unknown>
+  outputSchema?: Record<string, unknown>
+}
 const invalid = 'Expected a successful better-mcp snapshot with unique tools.'
 
-function catalog(report: { ok?: boolean; result?: { tools?: Tool[] } }) {
+export function catalog(report: { ok?: boolean; result?: { tools?: Tool[] } }) {
   const tools = report?.result?.tools
   if (report?.ok !== true || !Array.isArray(tools)) throw new CliError(invalid)
   const byName = new Map<string, Tool>()

@@ -13,13 +13,14 @@ export class CliError extends Error {
   }
 }
 
-async function labBin() {
+export async function labBin() {
   try {
     const project = createRequire(join(process.cwd(), 'package.json'))
     const manifest = pathToFileURL(project.resolve('mcp-test-lab/package.json'))
     const pkg = JSON.parse(await readFile(manifest, 'utf8'))
     if (typeof pkg.bin?.['mcp-test-lab'] === 'string') {
-      return fileURLToPath(new URL(pkg.bin['mcp-test-lab'], manifest))
+      const path = fileURLToPath(new URL(pkg.bin['mcp-test-lab'], manifest))
+      if ((await stat(path)).isFile()) return path
     }
   } catch {
     // Test Lab is a development dependency of the calling project.

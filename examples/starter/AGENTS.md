@@ -6,8 +6,17 @@ Keep the MCP definition separate from startup. Export `mcp` or a default server 
 for another definition module. Importing a module executes its top-level code.
 
 Use the project-local CLI with the optional `mcp-test-lab` dev dependency.
-Each invocation prints one JSON document and closes its stdio session.
+Each invocation prints one JSON document. Local entry checks run top-level code.
+Use only trusted modules. Exit 0 means success, 1 a failed check or change, and
+2 an input or environment problem.
 
+- Start with `npx --no-install @redbao/better-mcp doctor` and `validate`. Review
+  each diagnostic's code, location, severity and fix.
+- Use `explain add` or `export` to read the visible contract. For HTTP, keep the
+  same test identity throughout.
+- Use `generate cases --tool add --out draft.json` with a new path. Review every
+  tool and argument, fill in `<REVIEW>` values, and add result assertions before
+  running `cases draft.json`. Generation does not call business tools.
 - Discover the contract with `npx --no-install @redbao/better-mcp inspect`.
 - Call only reviewed tools. Pass JSON with `call <name> --args -` on stdin.
 - Run reviewed cases with `npx --no-install @redbao/better-mcp cases`. Add coverage for

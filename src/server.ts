@@ -1,4 +1,5 @@
 import { protect, scopesOf } from './access.js'
+import { DefinitionError, definitions } from './definition.js'
 import type { AuthPlugin, BaseContext, HttpOptions } from './index.js'
 import { encodeResult } from './result.js'
 import { Lifetime } from './lifetime.js'
@@ -22,7 +23,10 @@ export function createServer({ name, version = '0.0.1', tools, context, auth, ht
   const registry = compileTools(tools, context, middleware)
   const requiredScopes = auth && scopesOf(auth.requiredScopes)
   for (const tool of registry.values()) {
-    if (!auth && tool.scopes.length) throw new TypeError(`Tool "${tool.name}" declares scopes but no auth plugin is configured`)
+    if (!auth && tool.scopes.length) {
+      throw new DefinitionError('AUTH_REQUIRED', tool.name,
+        `Tool "${tool.name}" declares scopes but no auth plugin is configured`)
+    }
   }
   const lifetime = new Lifetime()
 
@@ -47,7 +51,7 @@ export function createServer({ name, version = '0.0.1', tools, context, auth, ht
   let url: string | undefined
   let closing: Promise<void> | undefined
 
-  return {
+  const server = {
     async call(toolName: string, input?: unknown) {
       lifetime.signal.throwIfAborted()
       if (auth) throw new Error('Authentication requires an HTTP request. Use mcp.fetch() instead of mcp.call().')
@@ -102,4 +106,6 @@ export function createServer({ name, version = '0.0.1', tools, context, auth, ht
       return closing
     },
   }
+  definitions.set(server, { authenticated: !!auth, registry })
+  return server
 }

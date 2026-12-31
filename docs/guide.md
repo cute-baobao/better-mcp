@@ -53,6 +53,30 @@ npx --no-install @redbao/better-mcp diff before.json
 - Choose a revision with `--protocol legacy|modern|auto`. Set the per-operation timeout in milliseconds with `--timeout 5000`. Tool results can contain private information.
 - For the visual inspector, run `npx --no-install mcp-test-lab --config examples/lab.json` in the checkout and select the `tabletop` stdio profile. Use the same [case file](../examples/mcp-cases.json) with Test Lab's `cases ... --url` to check a local HTTP route.
 
+### Diagnostics and case drafts
+
+```sh
+npx --no-install @redbao/better-mcp doctor
+npx --no-install @redbao/better-mcp validate
+npx --no-install @redbao/better-mcp explain add
+npx --no-install @redbao/better-mcp export
+npx --no-install @redbao/better-mcp generate cases --tool add --out draft.json
+```
+
+Use a trusted entry. Local checks import the module and run top-level code. Keep startup and side effects in a separate file. The diagnostic child isolates stdout and discards arbitrary startup logs. It is not a sandbox. A local validation uses the same installed better-mcp package as the CLI. Authenticated definitions are checked without listing private tools. Use `--url` on an authorized test endpoint to check the tools visible to one identity.
+
+| Command | Result |
+| --- | --- |
+| `doctor` | Checks the Test Lab installation and definition. Each diagnostic includes code, location, severity and fix. Missing annotations produce a warning. |
+| `validate` | Checks registration, schema and scope requirements. Local validation works without Test Lab. `result.importsEntry` records whether local import was attempted. With `--url`, only the visible contract can be checked. |
+| `explain <name>` | Returns `result.tool` or `TOOL_NOT_FOUND`, with the same result for hidden and unknown names. |
+| `export` | Returns the visible `result.tools` from discovery. Save this JSON to a new file for `diff`. |
+| `generate cases` | Returns `result.cases`, `manual` paths and `requiresReview`. Use `--tool` to select a single visible tool and `--out` for a new Test Lab JSON file. |
+
+All five commands avoid business calls. A draft can include valid inputs, a missing required field, a type mismatch and an unknown tool. Generated examples are heuristic. Review side effects and permissions, replace `<REVIEW>` placeholders and add expected values. For the starter's generated add(1, 1), add `"equals": { "/result/content/0/text": "2" }` under the first `expect`. Only then run `npx --no-install @redbao/better-mcp cases draft.json` in an isolated project. Test Lab accepts up to 200 cases per file.
+
+Each command emits one JSON document. Exit 0 means success, 1 a failed check or contract change, and 2 invalid input or setup. A failed diagnosis can report several problems at once. Fix errors before replaying any tools.
+
 ## Define a tool
 
 Use a function for a tool with no arguments. Use an object when you need a description, input or context. To move a tool to its own module, wrap its definition in `defineTool`.
