@@ -200,10 +200,10 @@ npm run bench:http -- json --calls=1000 --tools=4 --bytes=16384
 npm run bench:http -- parsed --calls=10000 --gc
 npm run bench
 npm run --silent bench -- --baseline v0.0.4 --json > benchmark.json
-npm run bench -- --baseline v0.0.4 --capacity
+npm run bench -- --baseline v0.0.4 --calls 12000 --capacity
 ```
 
-- 统一入口 `npm run bench` 自动构建并汇总六种进程内路径和三种 HTTP 场景。只在干净检出中与受信任的本地祖先标签比较，脚本会临时检出并执行该版本的 npm ci。可加 `--capacity` 运行 Docker 容量测试，缺省时报告为未运行。无基线时仅报告趋势。有基线时按 HTTP 五轮中位数判定，吞吐下降超过 10%、P95 延迟或峰值 RSS 增长超过 15% 时退出 1，需在相同环境复测。初次请求与首次 SDK 路径耗时另列。
+- 统一入口 `npm run bench` 自动构建并汇总六种进程内路径和三种 HTTP 场景。只在干净检出中与受信任的本地祖先标签比较，脚本会临时检出并执行该版本的 npm ci。每轮默认预热 160 次，计量 2,400 次。机器负载波动时可用 `--calls 12000` 延长每轮采样，预热相应增加到 800 次。调用次数须为 16 的正整数倍。可加 `--capacity` 运行 Docker 容量测试，缺省时报告为未运行。无基线时仅报告趋势。有基线时按 HTTP 五轮中位数判定，吞吐下降超过 10%、P95 延迟或峰值 RSS 增长超过 15% 时退出 1，需在相同环境复测。初次请求与首次 SDK 路径耗时另列。
 - `bench:report` 在独立进程测量普通、认证和 SDK 进度请求。用 `npm run --silent bench:report -- --baseline ../previous` 与另一个已执行 `npm ci` 的干净 Git 检出交替测试 5 轮。报告包含两份 SHA、延迟和首次请求耗时（毫秒）、吞吐（次/秒）、内存（字节）及预算警告。手动触发 CI 可下载趋势报告。
 - 可选容量验证使用本机 Docker、cgroup v2 和 Node 22.18+ 镜像。在已构建的检出运行 `npm run bench:container -- . 900`，以 16 并发持续 15 分钟。脚本只挂载只读的 dist 和 node_modules，使用 128 MiB 上限，端口仅绑定本机。记录的容量只适用于该负载。
 - `call` 是本地调用，`sdk` 是原生 SDK 对照。`fetch` 读取旧版 SSE，`json` 读取单次 JSON，`parsed` 复用已解析的请求体，`modern` 发送带协议头和元数据的调用。

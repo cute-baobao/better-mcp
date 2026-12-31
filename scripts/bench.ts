@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util'
 import { buildSync } from 'esbuild'
 
 const { values } = parseArgs({ options: {
-  baseline: { type: 'string' }, capacity: { type: 'boolean' }, json: { type: 'boolean' },
+  calls: { type: 'string' }, baseline: { type: 'string' }, capacity: { type: 'boolean' }, json: { type: 'boolean' },
 } })
 const npm = process.env.npm_execpath
 assert.ok(npm, 'Run npm run bench')
@@ -16,6 +16,7 @@ const run = (args: string[], cwd = process.cwd()) =>
 
 function compare() {
   const args = ['scripts/bench-report.ts']
+  if (values.calls !== undefined) args.push('--calls', values.calls)
   const tag = values.baseline
   if (!tag) return JSON.parse(run(args))
   assert.match(tag, /^v\d+\.\d+\.\d+$/, 'Use a local stable tag, e.g. --baseline v0.0.4')
@@ -45,10 +46,12 @@ const internal = ['call', 'sdk', 'fetch', 'json', 'parsed', 'modern'].map(mode =
 const capacity = values.capacity
   ? run(['scripts/bench-container.ts', '.', '900']).trim().split('\n').map(line => JSON.parse(line))
   : null
+if (capacity) assert.equal(capacity.at(-1)?.killed, 'false')
 const budget = !values.baseline ? 'uncompared' : http.warnings.length ? 'review' : 'pass'
 const result = {
   budget, command: process.argv.slice(2), internal, capacity,
-  http: { ...http, command: ['npm', 'run', 'bench', '--', ...process.argv.slice(2)] },
+  limits: { minThroughputRatio: 0.9, maxP95Ratio: 1.15, maxPeakRssRatio: 1.15 },
+  http: { ...http, command: ['npm', 'run', '--silent', 'bench', '--', ...process.argv.slice(2)] },
 }
 if (values.json) {
   console.log(JSON.stringify(result, null, 2))

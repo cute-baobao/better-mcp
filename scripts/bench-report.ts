@@ -13,10 +13,14 @@ const { values } = parseArgs({ options: {
   root: { type: 'string', default: '.' },
   baseline: { type: 'string' },
   rounds: { type: 'string', default: '5' },
+  calls: { type: 'string', default: '2400' },
 } })
 const scenarios = ['plain', 'auth', 'sdk']
 const concurrency = 16
-const calls = 2400
+const calls = Number(values.calls)
+assert.ok(Number.isSafeInteger(calls) && calls > 0 && calls % concurrency === 0,
+  'HTTP calls must be a positive multiple of 16')
+const warmup = Math.max(160, Math.ceil(calls / 15 / concurrency) * concurrency)
 const rounds = Number(values.rounds)
 assert.ok(Number.isSafeInteger(rounds) && rounds > 0)
 
@@ -86,7 +90,7 @@ async function sample(root: string, scenario: string) {
     const firstMs = await call(false)
     // Do not warm the full SDK in the plain or auth process.
     const firstSdkMs = scenario === 'sdk' ? await call(true) : null
-    await run(160)
+    await run(warmup)
     const latency = await run(calls)
     const stats = receive()
     child.send('stats')
@@ -136,7 +140,7 @@ async function report() {
   }
   console.log(JSON.stringify({
     node: process.version, platform: process.platform, arch: process.arch, command: process.argv.slice(2),
-    calls, concurrency, rounds, reports, warnings,
+    calls, warmup, concurrency, rounds, reports, warnings,
   }, null, 2))
 }
 

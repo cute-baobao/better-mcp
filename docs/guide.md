@@ -200,12 +200,12 @@ npm run bench:http -- json --calls=1000 --tools=4 --bytes=16384
 npm run bench:http -- parsed --calls=10000 --gc
 npm run bench
 npm run --silent bench -- --baseline v0.0.4 --json > benchmark.json
-npm run bench -- --baseline v0.0.4 --capacity
+npm run bench -- --baseline v0.0.4 --calls 12000 --capacity
 ```
 
 - `call` runs locally. `sdk` is the raw SDK control. `fetch` consumes legacy SSE. `json` reads single JSON replies. `parsed` uses middleware input. `modern` sends the modern headers and envelope.
 - HTTP samples consume the entire response in process without opening a socket. `--tools` sets the number of registered tools. `--bytes` adds ASCII padding to each result. Object responses include both structured data and text, so wire bytes will be higher.
-- `npm run bench` builds the project and combines six in-process measurements with three HTTP scenarios. Compare a clean checkout with a trusted local ancestor tag. The benchmark runs npm ci in a temporary clone of that tag. Use `--capacity` for the optional Docker check. Without a baseline the report is informational. With a baseline the command exits 1 if median HTTP throughput falls by more than 10% or P95 or peak RSS rises by more than 15%. Repeat on the same machine before making a release decision.
+- `npm run bench` builds the project and combines six in-process measurements with three HTTP scenarios. Compare a clean checkout with a trusted local ancestor tag. The benchmark runs npm ci in a temporary clone of that tag. Each HTTP round warms up with 160 calls and measures 2,400. Use `--calls 12000` for 800 warm-up calls and a longer sample on noisy hosts. The count must be a positive multiple of 16. Use `--capacity` for the optional Docker check. Without a baseline the report is informational. With a baseline the command exits 1 if median HTTP throughput falls by more than 10% or P95 or peak RSS rises by more than 15%. Repeat on the same machine before making a release decision.
 - Run `npm run --silent bench:report -- --baseline ../previous` with two clean, built Git checkouts. The client and server run separately. The report includes five alternating rounds of plain, authenticated and progress requests, both SHAs, latency and startup in ms, requests/s, bytes and budget warnings. A manual CI run also uploads a trend report.
 - With local Docker, cgroup v2 and a Node 22.18+ image, run `npm run bench:container -- . 900` to measure a 16-client, 15-minute workload under a 128 MiB limit. Only dist and node_modules are mounted, read-only. The published port binds to loopback.
 - For a 128 MiB container, test the actual tool count, concurrency and result size. Compare with `NODE_OPTIONS="--max-old-space-size=48 --max-semi-space-size=2" npm run bench:http -- json`. These flags tune V8 heap spaces. RSS can exceed them. Run the load generator separately and check container peak usage and OOM events.
