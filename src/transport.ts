@@ -25,7 +25,11 @@ function error(status: number, code: number, message: string) {
 const maxBytes = 4 * 1024 * 1024
 const decoder = new TextDecoder()
 async function readJson(request: Request, options?: McpHandlerRequestOptions) {
-  if (Number(request.headers.get('content-length')) > maxBytes) return undefined
+  if (Number(request.headers.get('content-length')) > maxBytes) {
+    // Cancellation can be asynchronous (even stalled). Do not delay the 413.
+    void request.body?.cancel().catch(() => {})
+    return undefined
+  }
   if (options && Object.hasOwn(options, 'parsedBody')) {
     // Snapshot middleware data with wire semantics. This keeps implicit values,
     // getters and later mutations out of dispatch without a second Request.
@@ -50,7 +54,10 @@ async function readJson(request: Request, options?: McpHandlerRequestOptions) {
       const { done, value } = await reader.read()
       if (done) break
       const next = length + value.byteLength
-      if (next > maxBytes) return undefined
+      if (next > maxBytes) {
+        void reader.cancel().catch(() => {})
+        return undefined
+      }
       if (!data || next > data.byteLength) {
         const capacity = data ? Math.min(maxBytes, Math.max(next, data.byteLength * 2)) : next
         const larger = new Uint8Array(capacity)

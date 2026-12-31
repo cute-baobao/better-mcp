@@ -1,6 +1,6 @@
 {
   "name": "@redbao/better-mcp",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "Define typed MCP tools once and run them locally, over HTTP, or on stdio.",
   "license": "MIT",
   "publishConfig": {
@@ -110,6 +110,8 @@
     "test:lab": "npm run --silent mcp -- cases",
     "test:auth": "npm run build && node --test --test-timeout=20000 test/auth*.test.ts",
     "test:package": "node scripts/check-package.ts",
+    "bench:report": "node scripts/bench-report.ts",
+    "bench:container": "node scripts/bench-container.ts",
     "bench:http": "esbuild scripts/bench-http.ts --outfile=dist/bench/http.js --format=esm --platform=node --target=node22 --log-level=warning && node --expose-gc dist/bench/http.js",
     "example": "npm run build && node examples/local.ts",
     "prepare": "npm run build"

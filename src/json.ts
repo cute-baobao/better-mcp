@@ -77,16 +77,17 @@ export function plainCall(service: Service, request: Request, body: unknown,
   if (!tool || tool.requiresHeaders || !allowed(tool, identity)) return
   const invocation = service.lifetime.begin(request.signal)
   const { signal } = invocation
-  if (mode === 'modern' && signal.aborted) return new Response(null, { status: 499 })
+  if (signal.aborted) return new Response(null, { status: 499 })
   const info = mode === 'modern' ? { name: service.name, version: service.version } : undefined
   const reply = execute(tool, id, params.arguments, request, signal, identity, info).finally(invocation.dispose)
   if (mode === 'stream') return streamReply(reply, invocation)
-  const response = reply.then(text => new Response(text, { headers: jsonHeaders }))
-  if (!info) return response
-  const { promise, resolve } = Promise.withResolvers<Response>()
-  const abort = () => resolve(new Response(null, { status: 499 }))
-  signal.addEventListener('abort', abort, { once: true })
-  return Promise.race([response, promise]).finally(() => signal.removeEventListener('abort', abort))
+  return new Promise<Response>((resolve, reject) => {
+    const abort = () => resolve(new Response(null, { status: 499 }))
+    signal.addEventListener('abort', abort, { once: true })
+    reply.then(text => {
+      if (!signal.aborted) resolve(new Response(text, { headers: jsonHeaders }))
+    }).catch(reject).finally(() => signal.removeEventListener('abort', abort))
+  })
 }
 
 async function execute(tool: CompiledTool, id: string | number, args: unknown,
@@ -106,7 +107,9 @@ async function execute(tool: CompiledTool, id: string | number, args: unknown,
     return failure(`Input validation error: Invalid arguments for tool ${tool.name}: ${issues.join(', ')}`)
   }
   try {
-    return serializeReply(id, await tool.run(input.value, { request, signal, ...identity }), extra)
+    const result = await tool.run(input.value, { request, signal, ...identity })
+    if (signal.aborted) return ''
+    return serializeReply(id, result, extra)
   } catch {
     return failure(`Tool "${tool.name}" failed`)
   }

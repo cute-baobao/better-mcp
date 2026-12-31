@@ -93,17 +93,19 @@ test('concurrent calls with the same id keep request context and cancellation is
   const invoke = async (user: string, signal?: AbortSignal) => {
     const request = post(call('wait'), signal)
     request.headers.set('x-user', user)
-    return (await (await mcp.fetch(request)).json()).result.content[0].text
+    const response = await mcp.fetch(request)
+    assert.equal(await response.text(), '')
+    return response.status
   }
   const a = invoke('A', first.signal)
   let finished = false
   const b = invoke('B').finally(() => { finished = true })
   await ready.promise
   first.abort()
-  assert.equal(await a, 'A')
+  assert.equal(await a, 499)
   assert.equal(finished, false)
   await mcp.close()
-  assert.equal(await b, 'B')
+  assert.equal(await b, 499)
   assert.equal((await mcp.fetch(post(call('wait')))).status, 503)
 })
 

@@ -129,6 +129,8 @@ export const POST = mcp.fetch
 
 HTTP uses stateless Streamable HTTP. The handler accepts POST and returns 405 for other methods. Requests with an `Origin` must match the request URL's origin. The local listener also checks the Host header. Authentication is off by default. The context factory does not run during discovery.
 
+A plain single JSON request stops waiting on disconnect or shutdown. The Fetch handler returns an empty 499 and an SSE stream closes. A disconnected client cannot receive a response. Forward `ctx.signal` to downstream operations. Cancellation does not undo writes. Oversized requests return 413 and the Node adapter drains unread bytes.
+
 ### Single JSON responses
 
 The default legacy endpoint requires `Accept: application/json, text/event-stream` and streams results. For older JSON-RPC clients that use `response.json()`, opt in on the server.
@@ -196,10 +198,13 @@ Run `npm ci` in the checkout. Each series uses a separate process. By default it
 npm run bench:http
 npm run bench:http -- json --calls=1000 --tools=4 --bytes=16384
 npm run bench:http -- parsed --calls=10000 --gc
+npm run --silent bench:report > benchmark.json
 ```
 
 - `call` runs locally. `sdk` is the raw SDK control. `fetch` consumes legacy SSE. `json` reads single JSON replies. `parsed` uses middleware input. `modern` sends the modern headers and envelope.
 - HTTP samples consume the entire response in process without opening a socket. `--tools` sets the number of registered tools. `--bytes` adds ASCII padding to each result. Object responses include both structured data and text, so wire bytes will be higher.
+- Run `npm run --silent bench:report -- --baseline ../previous` with two clean, built Git checkouts. The client and server run separately. The report includes five alternating rounds of plain, authenticated and progress requests, both SHAs, latency and startup in ms, requests/s, bytes and budget warnings. A manual CI run also uploads a trend report.
+- With local Docker, cgroup v2 and a Node 22.18+ image, run `npm run bench:container -- . 900` to measure a 16-client, 15-minute workload under a 128 MiB limit. Only dist and node_modules are mounted, read-only. The published port binds to loopback.
 - For a 128 MiB container, test the actual tool count, concurrency and result size. Compare with `NODE_OPTIONS="--max-old-space-size=48 --max-semi-space-size=2" npm run bench:http -- json`. These flags tune V8 heap spaces. RSS can exceed them. Run the load generator separately and check container peak usage and OOM events.
 - `npm run test:package` installs a tarball in a clean project, runs `init`, then builds and runs the starter with esbuild. The initial byte count includes static imports. The total also covers lazy transport chunks.
 

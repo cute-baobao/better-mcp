@@ -129,6 +129,8 @@ export const POST = mcp.fetch
 
 HTTP 使用无状态 Streamable HTTP，只接受 POST，其他方法返回 405。请求携带 `Origin` 时须与请求 URL 同源。本地监听还会检查 Host。默认不启用鉴权。工具发现阶段不会执行 `context`。
 
+普通单次 JSON 请求在客户端中断或实例关闭时停止等待，Fetch 处理器返回空的 499。SSE 会结束输出。客户端已经断开时无法再收到响应。工具应把 `ctx.signal` 传给下游操作，已发生的写入不会自动撤销。超过 4 MiB 的请求返回 413，Node 适配器会排空未读内容。
+
 ### 单次 JSON 响应
 
 默认情况下，旧协议要求 `Accept: application/json, text/event-stream`，并用 SSE 返回结果。若旧版 JSON-RPC 客户端使用 `response.json()`，可在服务端显式启用 JSON 模式。
@@ -196,8 +198,11 @@ node app/start.mjs
 npm run bench:http
 npm run bench:http -- json --calls=1000 --tools=4 --bytes=16384
 npm run bench:http -- parsed --calls=10000 --gc
+npm run --silent bench:report > benchmark.json
 ```
 
+- `bench:report` 在独立进程测量普通、认证和 SDK 进度请求。用 `npm run --silent bench:report -- --baseline ../previous` 与另一个已执行 `npm ci` 的干净 Git 检出交替测试 5 轮。报告包含两份 SHA、延迟和首次请求耗时（毫秒）、吞吐（次/秒）、内存（字节）及预算警告。手动触发 CI 可下载趋势报告。
+- 可选容量验证使用本机 Docker、cgroup v2 和 Node 22.18+ 镜像。在已构建的检出运行 `npm run bench:container -- . 900`，以 16 并发持续 15 分钟。脚本只挂载只读的 dist 和 node_modules，使用 128 MiB 上限，端口仅绑定本机。记录的容量只适用于该负载。
 - `call` 是本地调用，`sdk` 是原生 SDK 对照。`fetch` 读取旧版 SSE，`json` 读取单次 JSON，`parsed` 复用已解析的请求体，`modern` 发送带协议头和元数据的调用。
 - 所有 HTTP 样本都读完响应，不打开网络端口。`--tools` 设置注册工具总数，`--bytes` 指定结果中填充的 ASCII 字节数。对象同时返回文本和结构化内容，实际响应会更大。
 - 在 128 MiB 容器中先用真实的工具数、并发度和返回行数验证。可额外对照 `NODE_OPTIONS="--max-old-space-size=48 --max-semi-space-size=2" npm run bench:http -- json`。这些参数只调节 V8 堆，无法限制整个进程。测量时把客户端放到另一个进程，并检查容器的峰值和 OOM 记录。

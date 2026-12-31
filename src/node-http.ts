@@ -1,5 +1,4 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { disconnectSignal } from './disconnect.js'
 import type { McpHttpHandler } from './index.js'
@@ -12,7 +11,22 @@ type RequestDetails = {
 
 function requestBody(req: IncomingMessage, parsed: unknown) {
   if (req.method !== 'POST') return null
-  if (parsed === undefined) return Readable.toWeb(req) as ReadableStream<Uint8Array>
+  if (parsed === undefined) {
+    // Cancelling Readable.toWeb(req) destroys the socket before the client can
+    // read a 413. End our iterator and let Node drain the rest of the upload.
+    const chunks = req.iterator({ destroyOnReturn: false })
+    return new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const chunk = await chunks.next()
+        if (chunk.done) controller.close()
+        else controller.enqueue(chunk.value)
+      },
+      async cancel() {
+        try { await chunks.return?.() }
+        finally { req.resume() }
+      },
+    }, { highWaterMark: 0 })
+  }
   return Buffer.isBuffer(parsed) ? new Uint8Array(parsed) : JSON.stringify(parsed)
 }
 
