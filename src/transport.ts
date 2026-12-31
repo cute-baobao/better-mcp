@@ -2,7 +2,7 @@ import type { McpHandlerRequestOptions, McpHttpHandler } from '@modelcontextprot
 import type { HttpOptions } from './index.js'
 import { legacyVersions, plainCall } from './json.js'
 import type { Lifetime } from './lifetime.js'
-import { commonJson } from './media.js'
+import { commonJson, maxBytes } from './media.js'
 import type { CompiledTool } from './tools.js'
 
 let modulePromise: Promise<typeof import('./sdk.js')> | undefined
@@ -22,7 +22,6 @@ function error(status: number, code: number, message: string) {
 
 // Match the SDK's byte limit, including chunked uploads without Content-Length.
 // Reading the stream once lets any fallback reuse the same parsed body.
-const maxBytes = 4 * 1024 * 1024
 const decoder = new TextDecoder()
 async function readJson(request: Request, options?: McpHandlerRequestOptions) {
   if (Number(request.headers.get('content-length')) > maxBytes) {

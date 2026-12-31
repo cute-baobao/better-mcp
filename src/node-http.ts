@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { maxBytes } from './media.js'
 import { disconnectSignal } from './disconnect.js'
 import type { McpHttpHandler } from './index.js'
 
@@ -12,6 +14,11 @@ type RequestDetails = {
 function requestBody(req: IncomingMessage, parsed: unknown) {
   if (req.method !== 'POST') return null
   if (parsed === undefined) {
+    // Node bounds fixed-length messages. Avoid a per-chunk async iterator
+    // when the complete request already fits the transport budget.
+    if (Number(req.headers['content-length']) <= maxBytes && !req.headers['transfer-encoding']) {
+      return Readable.toWeb(req) as ReadableStream<Uint8Array>
+    }
     // Cancelling Readable.toWeb(req) destroys the socket before the client can
     // read a 413. End our iterator and let Node drain the rest of the upload.
     const chunks = req.iterator({ destroyOnReturn: false })
