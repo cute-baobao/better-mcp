@@ -1,8 +1,10 @@
 # better-mcp 使用指南
 
-[快速开始](../README.zh-CN.md) · [插件开发](./plugins.zh-CN.md) · [性能基准](./bench.zh-CN.md) · [升级](./upgrade.zh-CN.md) · [版本路线图与发布验收](./roadmap.zh-CN.md) · [English](./guide.md)
+[快速开始](./quick-start.zh-CN.md) · [API 参考](./api.zh-CN.md) · [插件开发](./plugins.zh-CN.md) · [性能基准](./bench.zh-CN.md) · [升级](./upgrade.zh-CN.md) · [版本路线图与发布验收](./roadmap.zh-CN.md) · [English](./guide.md)
 
-## 运行示例
+先[用一个文件启动服务](./quick-start.zh-CN.md)，再了解如何[定义工具](#定义工具)、[挂载 HTTP 路由](#挂载-http-路由)和[配置 stdio](#配置-stdio-客户端)。
+
+## 运行仓库示例
 
 使用 Node.js 22.18 及以上版本。包只提供 ESM 构建。建议开启 TypeScript 严格模式，并使用 `NodeNext` 或 `bundler` 模块解析。
 
@@ -29,16 +31,17 @@ CLI 会通过 [MCP Test Lab](https://github.com/cute-baobao/mcp-test-lab) 启动
 
 ### 在应用中使用
 
-先[安装本项目的包](../README.zh-CN.md#安装)，再按需安装测试工具。在一个已有的 ESM 项目中运行以下命令。
+先[安装 better-mcp](./quick-start.zh-CN.md#安装)，再在尚未创建 `mcp.ts` 和 `mcp-cases.json` 的 ESM 项目中运行以下命令。示例会直接导入 Zod。如果之前选择了其他包管理器，请继续用它安装这些依赖。
 
 ```sh
-npm install -D mcp-test-lab@^2.1.2
+npm install zod@4
+npm install -D mcp-test-lab@2.1.2
 npx --no-install @redbao/better-mcp init
 npx --no-install @redbao/better-mcp list tools
 npx --no-install @redbao/better-mcp cases
 ```
 
-`init` 在当前目录创建 [示例定义和回归用例](../examples/starter)，保留现有 `AGENTS.md` 并追加一次指引。已有 `mcp.ts` 或 `mcp-cases.json` 时，它会停止写入。已有应用可以单独执行 `agent-init` 添加指引。
+`init` 在当前目录创建[示例定义和回归用例](../examples/starter)，保留现有 `AGENTS.md` 并追加一次指引。已有应用可以单独执行 `agent-init` 添加指引。
 
 ```sh
 npx --no-install @redbao/better-mcp inspect
@@ -81,6 +84,8 @@ npx --no-install @redbao/better-mcp generate cases --tool add --out draft.json
 
 无参工具直接写函数。需要描述、参数校验或上下文时，改用带 `execute` 的对象。拆文件时再用 `defineTool` 保留推导。
 
+下面的示例用 Zod 把字符串转换成它的长度。请先确保项目已安装 `zod@4`。在项目中新建一个子目录，将下面三个文件放在一起，避免覆盖已有的 `mcp.ts`。
+
 ```ts
 // tools.ts
 import { defineTool } from '@redbao/better-mcp'
@@ -98,7 +103,7 @@ export const measure = defineTool({
 // mcp.ts
 import { defineMcp } from '@redbao/better-mcp'
 import { z } from 'zod'
-import { measure } from './tools.js'
+import { measure } from './tools.ts'
 
 function getLatency({ percentile }: { percentile: number }) {
   return { percentile, ms: 128 } // 示例数据
@@ -116,10 +121,24 @@ export const mcp = defineMcp({
     source: { execute: (_, ctx) => ctx.source },
   },
 })
+```
 
-await mcp.call('length', { label: 'hello' }) // 5
-await mcp.call('latency')                   // { percentile: 70, ms: 128 }
-await mcp.call('source')                    // 'local'
+把调用写在独立文件中，这样 CLI 导入 `mcp.ts` 时就不会执行工具。
+
+```ts
+// check.ts
+import { mcp } from './mcp.ts'
+
+console.log(await mcp.call('length', { label: 'hello' })) // 5
+console.log(await mcp.call('latency')) // { percentile: 70, ms: 128 }
+console.log(await mcp.call('source')) // local
+await mcp.close()
+```
+
+进入存放这三个文件的目录，运行检查。
+
+```sh
+node check.ts
 ```
 
 - 内联工具和 `defineTool` 均支持 `annotations`，可填写 `title`、`readOnlyHint`、`destructiveHint`、`idempotentHint` 和 `openWorldHint`。`tools/list` 仅返回可见工具的标注。标注只给客户端提供提示，访问控制请使用 `scopes`。
@@ -392,4 +411,4 @@ stdio 验收只适用于未启用 `auth` 的实例。HTTP 中间件和权限请�
 
 ## 版本发布
 
-[CI](../.github/workflows/ci.yml) 会在 PR 和推送到 `main` 时自动运行，覆盖 Node 22.18、24 和 26。以 `Dev checkpoint ` 开头的附注标签推送时仅验收。合入 main 后由维护者按发布指南手动选择该标签发布。已在 main 上的普通稳定版本标签会触发[发布流程](../.github/workflows/publish.yml)。流程会复跑 CI，检查提交已进入 `main`，核对标签和 `package.json` 版本，通过 npm Trusted Publishing 发布验收过的压缩包，并比对注册表里的完整性校验值。详见[维护者指南](../RELEASING.md)。
+[CI](../.github/workflows/ci.yml) 会在 PR 和推送到 `main` 时自动运行，覆盖 Node 22.18、24 和 26。以 `Dev checkpoint ` 开头的附注标签推送时仅验收。合入 main 后由维护者按发布指南手动选择该标签发布。已在 main 上的普通稳定版本标签会触发[发布流程](../.github/workflows/publish.yml)。流程会复跑 CI，检查提交已进入 `main`，核对标签和 `package.json` 版本，通过 npm Trusted Publishing 发布验收过的压缩包，并比对注册表里的完整性校验值。详见[维护者指南](./releasing.zh-CN.md)。

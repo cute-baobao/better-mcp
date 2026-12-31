@@ -18,6 +18,38 @@ const install = (...packages: string[]) => node(npm, 'install', '--prefer-offlin
   '--ignore-scripts', ...packages)
 const cli = (...args: string[]) => JSON.parse(node(join('node_modules', manifest.name, manifest.bin['better-mcp']), ...args))
 
+function verifyQuickStart() {
+  const read = (lang: string) => readFileSync(join(root, 'docs', 'quick-start' + lang + '.md'), 'utf8')
+  const blocks = (text: string) => [...text.matchAll(/^```\w+\n([\s\S]*?)^```/gm)].map(match => match[1]!)
+  const en = read('')
+  assert.deepEqual(blocks(en), blocks(read('.zh-CN')), 'The bilingual quick start examples must match')
+  const [server, local] = [...en.matchAll(/^```ts\n([\s\S]*?)^```/gm)].map(match => match[1]!)
+  const request = en.match(/-d '(\{.+\})'/)?.[1]
+  assert.ok(server && local && request && server.includes('await mcp.listen(3000)'))
+  // Use the published example against this tarball. Bind a free loopback port in CI.
+  writeFileSync(join(cwd, 'server.ts'), `
+    import assert from 'node:assert/strict'
+    ${server.replace('await mcp.listen(3000)', 'await mcp.listen(0)')}
+    try {
+      const response = await fetch(mcp.url!, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: ${JSON.stringify(request)},
+        signal: AbortSignal.timeout(5000),
+      })
+      assert.equal(response.status, 200)
+      const event = (await response.text()).split('data: ')[1]
+      assert.equal(JSON.parse(event).result.content[0].text, 'pong')
+    } finally {
+      await mcp.close()
+    }
+  `)
+  assert.match(node('server.ts'), /^http:\/\/127\.0\.0\.1:\d+\/mcp\s*$/)
+  writeFileSync(join(cwd, 'local.ts'), server.split('await mcp.listen(')[0] + local)
+  assert.equal(node('local.ts').trim(), 'pong')
+  console.log('Verified the English and Chinese quick start examples over HTTP and locally.')
+}
+
 try {
   const packed = execFileSync(process.execPath, [npm, 'pack', '--json', '--pack-destination', cwd],
     { cwd: root, encoding: 'utf8' })
@@ -43,9 +75,11 @@ try {
   }
   writeFileSync(join(cwd, 'package.json'), JSON.stringify({ private: true, type: 'module' }))
   install(join(cwd, pkg.filename), 'zod@4')
+  verifyQuickStart()
   for (const optional of [
     'h3', 'hono', 'express', 'fastify', 'koa', 'next', 'nuxt', 'mcp-test-lab',
     'better-auth', '@better-auth/mcp', 'jose', '@clerk/backend', '@auth/core', 'bun-types', 'esbuild', 'marked',
+    'vitepress', 'vue',
   ]) {
     assert.equal(existsSync(join(cwd, 'node_modules', optional)), false, optional)
   }

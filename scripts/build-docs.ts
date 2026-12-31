@@ -1,151 +1,203 @@
 import assert from 'node:assert/strict'
-import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, posix, resolve } from 'node:path'
-import { marked, Renderer, type Tokens } from 'marked'
-import ts from 'typescript'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { join, posix, resolve } from 'node:path'
+import { marked } from 'marked'
+import { base, host, repo, sections } from '../docs/site/.vitepress/pages.ts'
 
 const root = resolve(import.meta.dirname, '..')
+const site = join(root, 'docs/site')
+const src = join(site, 'generated')
 const out = join(root, 'artifacts/site')
-const read = (path: string) => readFileSync(join(root, path), 'utf8')
-const { version, homepage } = JSON.parse(read('package.json'))
-const repo = homepage.split('#')[0]
-const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
-  .replaceAll('>', '&gt;').replaceAll('"', '&quot;')
-type Page = { source: string; file: string; title: string; zh: boolean; pair?: string }
-const pages: Page[] = []
-for (const [id, source, en, zh] of [
-  ['index', 'README', 'Quick start', '快速开始'],
-  ['guide', 'docs/guide', 'Tools and transports', '工具与传输'],
-  ['auth', 'examples/auth/README', 'Authentication', '身份认证'],
-  ['plugins', 'docs/plugins', 'Write a plugin', '插件开发'],
-  ['edge', 'docs/edge', 'Edge runtimes', 'Edge 运行时'],
-  ['bench', 'docs/bench', 'Benchmarks', '性能基准'],
-  ['upgrade', 'docs/upgrade', 'Upgrade to 0.1', '升级到 0.1'],
-] as const) {
-  const file = id + '.html'
-  const other = id + '.zh-CN.html'
-  pages.push({ source: source + '.md', file, title: en, zh: false, pair: other },
-    { source: source + '.zh-CN.md', file: other, title: zh, zh: true, pair: file })
-}
-pages.push(
-  { source: 'CHANGELOG.md', file: 'changelog.html', title: 'Changelog', zh: false },
-  { source: 'RELEASING.md', file: 'releasing.html', title: 'Publishing', zh: false },
-  { source: 'docs/roadmap.zh-CN.md', file: 'roadmap.html', title: '版本路线图', zh: true },
+const read = (file: string) => readFileSync(join(root, file), 'utf8')
+const web = host + base
+const vitepress = join(site, 'node_modules/vitepress/bin/vitepress.js')
+assert.ok(
+  existsSync(vitepress),
+  'Install the docs toolchain with pnpm --dir docs/site install --frozen-lockfile --ignore-scripts',
 )
-const bySource = new Map(pages.map(page => [page.source, page.file]))
-const assets = new Map([['docs/api-0.1.json', 'api-0.1.json'], ['docs/site/style.css', 'style.css'],
-  ['docs/site/site.js', 'site.js'], ['docs/site/icon.svg', 'icon.svg']])
-const sourceFiles = new Set<string>()
-function link(page: Page, href: string) {
-  if (/^https:\/\//.test(href)) return href
-  if (href.startsWith('#')) return href
+const assets = new Map([
+  ['docs/api-0.1.json', 'api-0.1.json'],
+  ['docs/benchmarks/0.1.0.json', 'comparison-0.1.0.json'],
+  ['docs/benchmarks/0.1.0-local.json', 'comparison-0.1.0-local.json'],
+  ['docs/site/icon.svg', 'icon.svg'],
+])
+
+// Keep GitHub Markdown as the single source for both languages. Remap links before
+// VitePress parses them, including those from the root and the auth example.
+const routes = new Map<string, string>()
+for (const { slug, source, zhSource } of sections.flatMap((section) => section.items)) {
+  routes.set(source + '.md', slug)
+  routes.set((zhSource ?? source) + '.zh-CN.md', 'zh/' + slug)
+}
+
+function destination(source: string, href: string) {
+  if (/^https:\/\//.test(href) || href.startsWith('#')) return href
   const [path, hash] = href.split('#')
   assert.ok(path && !path.includes(':') && !path.startsWith('/'), href)
-  const rel = posix.normalize(posix.join(dirname(page.source), decodeURIComponent(path)))
+  const rel = posix.normalize(posix.join(posix.dirname(source), decodeURIComponent(path)))
   assert.ok(!rel.startsWith('../'), href)
-  const target = bySource.get(rel) ?? assets.get(rel)
-  if (target) return target + (hash ? '#' + hash : '')
+  const anchor = hash ? '#' + hash : ''
+  const route = routes.get(rel)
+  if (route) return '/' + route + '.md' + anchor
+  if (assets.has(rel)) return '/' + assets.get(rel) + anchor
   const kind = statSync(join(root, rel)).isDirectory() ? 'tree' : 'blob'
-  sourceFiles.add(rel)
-  return `${repo}/${kind}/v${version}/${rel}${hash ? '#' + hash : ''}`
+  return `${repo}/${kind}/main/${rel}${anchor}`
 }
 
-function highlight(text: string) {
-  const scan = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, text)
-  const K = ts.SyntaxKind
-  let html = ''
-  for (let k = scan.scan(); k !== K.EndOfFileToken; k = scan.scan()) {
-    const token = escape(scan.getTokenText())
-    const style = k >= K.FirstKeyword && k <= K.LastKeyword ? 'keyword'
-      : k === K.StringLiteral || k === K.NoSubstitutionTemplateLiteral ? 'string'
-      : k === K.SingleLineCommentTrivia || k === K.MultiLineCommentTrivia ? 'comment'
-      : k === K.NumericLiteral ? 'number' : ''
-    html += style ? `<span class="${style}">${token}</span>` : token
-  }
-  return html
+function installs(body: string) {
+  // Keep the plain npm instructions usable on GitHub and in Markdown downloads.
+  const code = (manager: string, command: string) => `\`\`\`sh [${manager}]\n${command}\n\`\`\``
+  const npm = 'npm install @redbao/better-mcp'
+  const options = [
+    code('npm', npm),
+    ...['pnpm', 'yarn', 'bun'].map((manager) => code(manager, manager + ' add @redbao/better-mcp')),
+  ]
+  const last = npm + '\n```'
+  assert.ok(body.includes(last), 'The quick start install command changed')
+  return body.replace(last, '```\n\n::: code-group\n\n' + options.join('\n\n') + '\n\n:::')
 }
 
-function render(page: Page) {
-  const { zh, file, title, source, pair } = page
-  const tr = (en: string, cn: string) => zh ? cn : en
-  const toc: string[] = []
-  const anchors = new Set<string>()
-  const renderer = new Renderer()
-  renderer.link = function (token) {
-    return Renderer.prototype.link.call(this, { ...token, href: link(page, token.href) })
+function markdown(source: string, slug: string) {
+  const zh = slug.startsWith('zh/')
+  let body = read(source)
+  // Validate all original links, including the GitHub-only navigation line.
+  const anchors = new Map<string, string>()
+  const downloads = new Map<string, string>()
+  marked.walkTokens(marked.lexer(body), (token) => {
+    if (token.type === 'link' || token.type === 'image') {
+      const url = destination(source, token.href)
+      if (url.startsWith('/')) {
+        const absolute = web + url.slice(1).replace(/\.md(?=#|$)/, '.html')
+        downloads.set(token.raw, token.raw.replace('](' + token.href + ')', '](' + absolute + ')'))
+      } else if (url !== token.href) {
+        downloads.set(token.raw, token.raw.replace('](' + token.href + ')', '](' + url + ')'))
+      }
+      if (url !== token.href)
+        anchors.set(token.raw, token.raw.replace('](' + token.href + ')', '](' + url + ')'))
+    }
+  })
+  let raw = body
+  for (const [before, after] of downloads) raw = raw.replaceAll(before, after)
+  writeFileSync(join(src, 'public/markdown', slug + '.md'), raw)
+  for (const [before, after] of anchors) body = body.replaceAll(before, after)
+  // The site provides its own localized sidebars and language picker.
+  body = body.replace(/^(# .+\n)\n\[[^\n]+ · \[[^\n]+\n/, '$1')
+  if (slug.endsWith('overview')) body = body.replace(/^# better-mcp$/m, zh ? '# 项目概览' : '# Overview')
+  if (slug.endsWith('getting-started')) body = installs(body)
+  if (slug.endsWith('comparison')) {
+    const path = (zh ? '../../' : '../') + '.vitepress/theme/BenchmarkExplorer.vue'
+    body =
+      `<script setup>\nimport BenchmarkExplorer from '${path}'\n</script>\n\n` +
+      body.replace(/\n## /, '\n<BenchmarkExplorer />\n\n## ')
   }
-  renderer.html = ({ text }) => /^(?:<a id="v\d+">|<\/a>)$/.test(text) ? text : escape(text)
-  renderer.heading = function ({ depth, tokens }) {
-    const heading = this.parser.parseInline(tokens)
-    const label = heading.replace(/<[^>]+>/g, '')
-    const base = label.toLowerCase().replace(/[^\p{Letter}\p{Number}\s_-]/gu, '').replace(/\s+/g, '-')
-    let id = base
-    for (let i = 1; anchors.has(id); i++) id = base + '-' + i
-    anchors.add(id)
-    if (depth === 2 || depth === 3) toc.push(`<a class="h${depth}" href="#${id}">${label}</a>`)
-    return `<h${depth} id="${id}">${heading}</h${depth}>\n`
-  }
-  renderer.code = ({ text, lang }: Tokens.Code) => {
-    const label = lang === 'ts' ? 'TypeScript' : lang === 'sh' ? 'Terminal' : escape(lang ?? 'Text')
-    return `<figure><figcaption><span>${label}</span><button type="button" hidden>${tr('Copy','复制')}</button></figcaption>
-      <pre tabindex="0"><code>${lang === 'ts' ? highlight(text) : escape(text)}</code></pre></figure>`
-  }
-  renderer.table = function (token) {
-    return `<div class="scroll" tabindex="0">${Renderer.prototype.table.call(this, token)}</div>`
-  }
-  const content = marked.parse(read(source), { renderer, async: false })
-  const home = zh ? 'index.zh-CN.html' : 'index.html'
-  const list = pages.filter(p => p.pair && p.zh === zh)
-  const index = list.indexOf(page)
-  const next = list[index + 1]
-  const menu = (p: Page) => `<a href="${p.file}"${p === page ? ' aria-current="page"' : ''}>${p.title}</a>`
-  const links = `<div class="caption">${tr('Documentation','开发文档')}</div>${list.map(menu).join('')}
-    <div class="caption">${tr('Project','项目')}</div>${pages.filter(p => !p.pair).map(menu).join('')}`
-  const other = pair ?? (zh ? 'index.html' : 'index.zh-CN.html')
-  return `<!doctype html>
-<html lang="${tr('en','zh-CN')}"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} · better-mcp</title>
-<link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css"><script src="site.js" defer></script>
-</head><body>
-<a class="skip" href="#content">${tr('Skip to content','跳至正文')}</a>
-<header><div class="bar">
-<a class="brand" href="${home}"><img src="icon.svg" alt="" width="34" height="34">better-mcp</a>
-<span class="version">v${version}</span><a class="lang" href="${other}" lang="${tr('zh-CN','en')}">${tr('简体中文','English')}</a>
-<a class="source" href="${repo}/tree/v${version}">GitHub ↗</a></div></header>
-<div class="layout">
-<nav class="side" aria-label="${tr('Documentation','开发文档')}">${links}</nav>
-<details class="mobile"><summary>${tr('Menu','目录')} <span>${title}</span></summary><nav>${links}</nav></details>
-<main id="content">
-<div class="eyebrow"><i></i> ${pair ? tr('Documentation','开发文档') : tr('Project','项目')} / ${title}</div>
-<article>${content}</article>
-<footer><a href="${repo}/blob/v${version}/${source}">${tr('View source','查看源码')} ↗</a>
-${next && index >= 0 ? `<a href="${next.file}">${next.title} →</a>` : `<a href="${home}">${tr('Quick start','快速开始')} →</a>`}</footer>
-</main>
-<aside><div class="caption">${tr('On this page','本页内容')}</div>${toc.join('')}</aside>
-</div></body></html>\n`
+  return body + `\n[${zh ? '查看本页源码' : 'View page source'}](${repo}/blob/main/${source})\n`
 }
 
-const built = new Map(pages.map(page => [page.file, render(page)]))
-const ids = new Map<string, Set<string>>()
-for (const [file, html] of built) {
-  const names = [...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]!)
-  assert.equal(names.length, new Set(names).size, file + ' has duplicate IDs')
-  ids.set(file, new Set(names))
+for (const dir of ['public/markdown/zh', 'public/zh', 'zh']) mkdirSync(join(src, dir), { recursive: true })
+for (const [from, to] of assets) copyFileSync(join(root, from), join(src, 'public', to))
+const study = JSON.parse(read('docs/benchmarks/0.1.0.json'))
+assert.equal(study.field.samples, 405)
+assert.equal(study.field.measured, 3852000)
+assert.equal(study.field.host.sha256, study.sha256)
+const { shared, low, bridge, bridgeSdk, single, hundred, split } = study.controls
+const chart = {
+  field: { groups: study.field.groups },
+  controls: { shared, low, bridge, bridgeSdk, single, hundred, split },
 }
-let count = 0
-for (const [file, html] of built) {
-  for (const match of html.matchAll(/\s(?:href|src)="([^"]*)"/g)) {
+writeFileSync(
+  join(src, 'summary.json'),
+  JSON.stringify(chart, (key, value) => {
+    if (key === 'rounds' && Array.isArray(value)) return undefined
+    if (['heapAfterGc', 'clientUs', 'utilization'].includes(key)) return undefined
+    return value
+  }),
+)
+for (const [source, slug] of routes) writeFileSync(join(src, slug + '.md'), markdown(source, slug))
+for (const locale of ['', 'zh/']) {
+  const description = locale
+    ? '用 TypeScript 定义类型安全的 MCP 工具，在本地、HTTP 路由和 stdio 上复用。'
+    : 'Build typed MCP tools for local calls, HTTP routes and stdio with one TypeScript definition.'
+  const lang = locale ? 1 : 0
+  const index = sections.map((section) => {
+    const links = section.items.map(
+      (page) => `- [${page.title[lang]}](${web}markdown/${locale}${page.slug}.md) — ${page.description[lang]}`,
+    )
+    return ['## ' + section.title[lang], '', ...links].join('\n')
+  })
+  writeFileSync(
+    join(src, 'public', locale, 'llms.txt'),
+    ['# better-mcp', '> ' + description, ...index].join('\n\n') + '\n',
+  )
+  const theme = (locale ? '../../' : '../') + '.vitepress/theme/Home.vue'
+  writeFileSync(
+    join(src, locale + 'index.md'),
+    `---
+layout: page
+sidebar: false
+aside: false
+title: better-mcp · ${locale ? '用 TypeScript 定义 MCP 服务' : 'TypeScript MCP servers in a few lines'}
+titleTemplate: false
+description: ${description}
+---
+<script setup>
+import Home from '${theme}'
+</script>
+
+<Home />
+`,
+  )
+}
+execFileSync(process.execPath, [vitepress, 'build'], { cwd: site, stdio: 'inherit' })
+
+// Check the final HTML, including hash targets, locale routes and public downloads.
+const files = [...routes.values(), 'index', 'zh/index'].map((name) => name + '.html')
+const html = new Map(files.map((file) => [file, readFileSync(join(out, file), 'utf8')]))
+// Public Markdown files are downloads. Do not index them as duplicate HTML pages.
+const sitemap = readFileSync(join(out, 'sitemap.xml'), 'utf8')
+const actualPages = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]).sort()
+const expectedPages = files.map((file) => web + file.replace(/index\.html$/, '')).sort()
+assert.deepEqual(actualPages, expectedPages, 'The sitemap must list each public page exactly once')
+// Keep the landing example, Markdown downloads and search results in sync.
+const descriptions = new Set<string>()
+for (const [file, content] of html) {
+  const url = web + file.replace(/index\.html$/, '')
+  assert.ok(content.includes(`rel="canonical" href="${url}"`), file + ' canonical')
+  const description = content.match(/<meta name="description" content="([^"]+)"/)?.[1]
+  assert.ok(description && !descriptions.has(description), file + ' needs a distinct description')
+  descriptions.add(description)
+  assert.ok(content.includes(`property="og:description" content="${description}"`), file + ' share description')
+  if (file.endsWith('index.html')) {
+    const sample = content
+      .match(/<pre\b[^>]*>([\s\S]*?)<\/pre>/)?.[1]
+      ?.replace(/<[^>]+>/g, '')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&gt;', '>')
+    const quickStart = read(file.startsWith('zh/') ? 'docs/quick-start.zh-CN.md' : 'docs/quick-start.md')
+    assert.equal(
+      sample,
+      quickStart.match(/^```ts\n([\s\S]*?)\n```/m)?.[1],
+      'Home and quick start samples differ',
+    )
+  }
+}
+let links = 0
+for (const [file, content] of html) {
+  const ids = [...content.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1])
+  assert.equal(new Set(ids).size, ids.length, `${file} contains duplicate IDs`)
+  for (const match of content.matchAll(/\s(?:href|src)="([^"]+)"/g)) {
     const href = match[1]!
-    if (href.startsWith('https://')) continue
-    const [path, hash] = href.split('#')
-    const target = path || file
-    assert.ok(built.has(target) || [...assets.values()].includes(target), file + ' → ' + href)
-    if (hash) assert.ok(ids.get(target)?.has(decodeURIComponent(hash)), file + ' → ' + href)
-    count++
+    if (/^(?:https?:|data:|mailto:)/.test(href)) continue
+    const url = new URL(href, 'https://docs.invalid' + base + file)
+    assert.ok(url.pathname.startsWith(base), `${file} has an incorrect base path: ${href}`)
+    let path = decodeURIComponent(url.pathname.slice(base.length))
+    if (!path || path.endsWith('/')) path += 'index.html'
+    assert.ok(existsSync(join(out, path)), `${file} → ${href}`)
+    if (url.hash && html.has(path)) {
+      const id = decodeURIComponent(url.hash.slice(1))
+      assert.ok(html.get(path)!.includes(`id="${id}"`), `${file} → ${href}`)
+    }
+    links++
   }
 }
-mkdirSync(out, { recursive: true })
-for (const [file, html] of built) writeFileSync(join(out, file), html)
-for (const [from, to] of assets) copyFileSync(join(root, from), join(out, to))
-console.log(`Built ${built.size} pages in artifacts/site. Checked ${count} internal links and ${sourceFiles.size} repository targets.`)
+console.log(`Verified ${files.length} localized pages and ${links} links in artifacts/site.`)

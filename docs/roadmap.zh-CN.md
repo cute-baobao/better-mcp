@@ -1,10 +1,10 @@
 # better-mcp 版本路线图与发布验收
 
-[使用指南](./guide.zh-CN.md) · [发布操作](../RELEASING.md) · [CI](../.github/workflows/ci.yml) · [npm 发布工作流](../.github/workflows/publish.yml)
+[使用指南](./guide.zh-CN.md) · [发布操作](./releasing.zh-CN.md) · [CI](../.github/workflows/ci.yml) · [npm 发布工作流](../.github/workflows/publish.yml)
 
-**本轮以 0.0.4 为升级基线，0.1.0 为兼容性验收目标。** 版本变更见[变更日志](../CHANGELOG.md)。可直接查看[执行限制与中间件](./guide.zh-CN.md#工具执行限制)、[性能实测](./bench.zh-CN.md)、[Edge 支持范围](./edge.zh-CN.md)和[升级指南](./upgrade.zh-CN.md)。
+**[0.1.0 已在 npm 发布](https://www.npmjs.com/package/@redbao/better-mcp/v/0.1.0)。** 本页记录从 0.0.4 到 [0.1.0 发布验收](https://github.com/cute-baobao/better-mcp/actions/runs/52971286356)的开发路线和检查项。 版本变更见[变更日志](./changelog.zh-CN.md)。可直接查看[执行限制与中间件](./guide.zh-CN.md#工具执行限制)、[性能实测](./bench.zh-CN.md)、[Edge 支持范围](./edge.zh-CN.md)和[升级指南](./upgrade.zh-CN.md)。
 
-每一版都要通过通用检查、本版验收和前序版本的回归检查。未完成的检查记为「未验证」，不计通过。开发标签用于保存已验收的源码提交，推送时只触发验证。正式发布还需要保留该提交的历史合入 `main`，通过下方发布检查，再由维护者按[发布操作](../RELEASING.md#development-checkpoints)选择标签。开发标签不代表已发布到 npm。
+每一版都要通过通用检查、本版验收和前序版本的回归检查。未完成的检查记为「未验证」，不计通过。开发标签用于保存已验收的源码提交，推送时只触发验证。正式发布还需要保留该提交的历史合入 `main`，通过下方发布检查，再由维护者按[发布操作](./releasing.zh-CN.md#开发检查点)选择标签。开发标签不代表已发布到 npm。
 
 ## 版本总览
 
@@ -184,7 +184,7 @@ npm publish "$file" --dry-run --access public --ignore-scripts
 - [ ] 对应提交的 Node 22.18.0、24.x、26.x 测试及独立打包任务全部通过。
 - [ ] 本版本与前序版本的必测项均有通过记录。尚未接入 CI 的检查需附手动验收证据。
 - [ ] 公开 API 差异均已评审。无未处理的阻塞问题，性能超限已复测并解决，负责人已签字。
-- [ ] 发布负责人已按 [RELEASING.md](../RELEASING.md) 核对 npm Trusted Publisher、仓库、publish.yml 和 npm 环境。
+- [ ] 发布负责人已按 [RELEASING.md](./releasing.zh-CN.md) 核对 npm Trusted Publisher、仓库、publish.yml 和 npm 环境。
 
 **任一必选项失败或未验证，暂停正式发布。** 已有开发标签时保留该标签并由维护者手动选择它发布。没有对应标签时，由维护者本人推送与包版本完全一致的稳定标签。工作流会重跑 CI，校验标签对应的提交属于 main，核对归档身份和 SHA-512，再上传已验收的同一份 CI 产物。普通分支提交不会触发 npm 发布。
 

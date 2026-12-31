@@ -1,0 +1,4 @@
+# The VitePress 1.x default pins the unsupported Vite 5 development server.
+overrides:
+  vite: 6.4.6
+  vue: 3.5.48

@@ -2,17 +2,17 @@
 
 [简体中文](./upgrade.zh-CN.md) · [API inventory](./api-0.1.json) · [Changelog](../CHANGELOG.md) · [Plugins](./plugins.md)
 
-Keep existing Node imports, framework routes and tool names. Upgrade the package first, then enable optional limits, middleware or Edge separately. This guide covers the source tag. A development tag can exist before its npm version.
+Keep existing Node imports, framework routes and tool names. Upgrade the package first, then enable optional limits, middleware or Edge separately. [Version 0.1.0 is available on npm](https://www.npmjs.com/package/@redbao/better-mcp/v/0.1.0).
 
 ## Rehearse the upgrade
 
 Use an isolated copy with Node 22.18+, ESM, strict TypeScript and Zod 4. Retain the previous lockfile and archive. Install `mcp-test-lab@^2.1.2` as a development dependency. Inspect and review the case file before execution. Only import trusted entries. The CLI executes module top-level code.
 
-Place the verified candidate archive beside `mcp.ts`. Use a fresh snapshot path. After publication, you can replace the local archive with `@redbao/better-mcp@0.1.0`.
+Run these commands beside `mcp.ts`. Use a fresh snapshot path. To rehearse with a verified local archive, replace the package specifier in the install command with `./redbao-better-mcp-0.1.0.tgz`.
 
 ```sh
 npx --no-install @redbao/better-mcp snapshot > before.json
-npm install --ignore-scripts ./redbao-better-mcp-0.1.0.tgz
+npm install --ignore-scripts @redbao/better-mcp@0.1.0
 npx --no-install @redbao/better-mcp --version
 npx --no-install @redbao/better-mcp doctor
 npx --no-install @redbao/better-mcp diff before.json

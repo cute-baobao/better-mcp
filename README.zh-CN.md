@@ -1,8 +1,8 @@
 # better-mcp
 
-[English](./README.md) · [使用指南](./docs/guide.zh-CN.md) · [升级](./docs/upgrade.zh-CN.md) · [性能基准](./docs/bench.zh-CN.md) · [npm](https://www.npmjs.com/package/@redbao/better-mcp) · [CI](https://github.com/cute-baobao/better-mcp/actions/workflows/ci.yml) · [MIT](./LICENSE)
+[English](./README.md) · [中文文档](https://cute-baobao.github.io/better-mcp/zh/) · [快速开始](./docs/quick-start.zh-CN.md) · [API 参考](./docs/api.zh-CN.md) · [使用指南](./docs/guide.zh-CN.md) · [升级](./docs/upgrade.zh-CN.md) · [框架性能对比](./docs/comparison.zh-CN.md) · [npm](https://www.npmjs.com/package/@redbao/better-mcp) · [CI](https://github.com/cute-baobao/better-mcp/actions/workflows/ci.yml) · [MIT](./LICENSE)
 
-用 TypeScript 定义一次 MCP 工具，同一套工具可以在测试里直接调用、挂到 HTTP 路由，或通过 stdio 提供给客户端。
+几行 TypeScript 就能[启动一个 MCP 服务](./docs/quick-start.zh-CN.md)。同一套工具可以直接在测试里调用、挂到 HTTP 路由，也可以通过 stdio 连接客户端。
 
 ## 安装
 
@@ -104,4 +104,14 @@ npx skills add cute-baobao/better-mcp --skill better-mcp
 
 ## 开发验证
 
-在仓库里依次运行 `npm ci`、`npm test` 和 `npm run --silent test:lab`。执行 `npm run bench` 统一测试六条进程内路径和三个 HTTP 场景，详见[标签对比和 128 MiB 容量测试](./docs/bench.zh-CN.md)。用 `npm run docs:build` 构建双语站点后，打开 `artifacts/site/index.zh-CN.html`。CI 与 npm 发布流程见[维护者指南](./RELEASING.md)。
+在仓库里依次运行 `npm ci`、`npm test` 和 `npm run --silent test:lab`。执行 `npm run bench` 统一测试六条进程内路径和三个 HTTP 场景，详见[标签对比和 128 MiB 容量测试](./docs/bench.zh-CN.md)。也可以查看[七种场景的对比](./docs/comparison.zh-CN.md)和[每轮数据](./docs/benchmarks/0.1.0.json)。
+
+[中英文文档站](https://cute-baobao.github.io/better-mcp/zh/)使用 VitePress，依赖独立安装。在仓库根目录用 pnpm 11.7.0 运行以下命令，打开终端显示的地址，中文入口在 `/better-mcp/zh/`。
+
+```sh
+pnpm --dir docs/site install --frozen-lockfile --ignore-scripts
+npm run docs:build
+pnpm --dir docs/site preview
+```
+
+CI 与 npm 发布流程见[维护者指南](./docs/releasing.zh-CN.md)。

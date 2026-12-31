@@ -10,3 +10,5 @@ coverage/
 
 artifacts/validation/
 artifacts/site/
+docs/site/generated/
+docs/site/.vitepress/cache/

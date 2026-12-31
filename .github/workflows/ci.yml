@@ -108,6 +108,8 @@ jobs:
       - run: npm ci
       - name: Validate the benchmark report tooling
         run: node --test scripts/comparison/*.test.mjs
+      - name: Install the isolated documentation toolchain
+        run: npx --yes pnpm@11.7.0 --dir docs/site install --frozen-lockfile --ignore-scripts
       - name: Verify public API and documentation links
         run: |
           npm run test:api

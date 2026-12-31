@@ -1,18 +1,18 @@
 # 升级到 0.1.0
 
-[English](./upgrade.md) · [API 清单](./api-0.1.json) · [变更日志](../CHANGELOG.md) · [插件开发](./plugins.zh-CN.md)
+[English](./upgrade.md) · [API 清单](./api-0.1.json) · [变更日志](./changelog.zh-CN.md) · [插件开发](./plugins.zh-CN.md)
 
-保留原有 Node 导入、框架路由和工具名。先替换包，验收通过后再按需启用执行限制、中间件或 Edge。本文以源码标签为准，开发标签可能早于 npm 发布。
+保留原有 Node 导入、框架路由和工具名。先替换包，验收通过后再按需启用执行限制、中间件或 Edge。[0.1.0 已在 npm 发布](https://www.npmjs.com/package/@redbao/better-mcp/v/0.1.0)。
 
 ## 在隔离环境升级
 
 复制现有项目，使用 Node 22.18+、ESM、严格 TypeScript 和 Zod 4。保留旧包和锁文件，安装开发依赖 `mcp-test-lab@^2.1.2`。回放前先检查测试用例的副作用。只导入可信入口，CLI 会执行模块顶层代码。
 
-把验收过的压缩包放在 `mcp.ts` 旁，选择未占用的快照文件名。待 npm 发布后，可将下面的本地包路径换成 `@redbao/better-mcp@0.1.0`。
+在 `mcp.ts` 所在目录执行以下命令，选择未占用的快照文件名。如果要用验收过的本地压缩包演练，把安装命令中的包名和版本换成 `./redbao-better-mcp-0.1.0.tgz`。
 
 ```sh
 npx --no-install @redbao/better-mcp snapshot > before.json
-npm install --ignore-scripts ./redbao-better-mcp-0.1.0.tgz
+npm install --ignore-scripts @redbao/better-mcp@0.1.0
 npx --no-install @redbao/better-mcp --version
 npx --no-install @redbao/better-mcp doctor
 npx --no-install @redbao/better-mcp diff before.json
@@ -68,4 +68,4 @@ await mcp.close()
 
 ## 维护者复验
 
-`npm run test:api` 比对构建结果和仓库 API 清单。[升级脚本](../scripts/check-upgrade.ts)从 0.0.4 标签读取原始示例，在三个临时项目中原地换包，并运行两种语言的快速开始和插件示例。完整命令见[发布指南](../RELEASING.md)。执行 `npm run docs:build` 构建双语站点并检查链接。
+`npm run test:api` 比对构建结果和仓库 API 清单。[升级脚本](../scripts/check-upgrade.ts)从 0.0.4 标签读取原始示例，在三个临时项目中原地换包，并运行两种语言的快速开始和插件示例。完整命令见[发布指南](./releasing.zh-CN.md)。执行 `npm run docs:build` 构建双语站点并检查链接。

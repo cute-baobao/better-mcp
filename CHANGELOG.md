@@ -1,10 +1,14 @@
 # Changelog
 
+[简体中文](./docs/changelog.zh-CN.md) · [Upgrade](./docs/upgrade.md) · [Roadmap](./docs/roadmap.md)
+
+[0.1.0 on npm](https://www.npmjs.com/package/@redbao/better-mcp/v/0.1.0) · [Release checks](https://github.com/cute-baobao/better-mcp/actions/runs/52971286356) · [Performance comparison](./docs/comparison.md)
+
 ## 0.1.0
 
 - Define the [0.1.x compatibility policy and upgrade path](docs/upgrade.md). All 0.0.4 public entries remain. Applications using the new option names for custom metadata should move those values out of tool definitions. Runtime and declaration files remain unchanged from 0.0.9.
 - Track the [public API](docs/api-0.1.json) in CI. Rehearse local, Hono + Better Auth and stdio upgrades from 0.0.4 against the packed archive. Tag pushes upload an upgrade report and an HTTP benchmark trend.
-- Build a bilingual documentation site with checked links, [plugin examples](docs/plugins.md), [paired measurements](docs/bench.md) and runtime support levels. The site is a downloadable CI artifact.
+- Build a bilingual documentation site with checked links, [plugin examples](docs/plugins.md), [paired measurements](docs/bench.md) and runtime support levels. The site is available as a CI artifact.
 
 ## 0.0.9
 

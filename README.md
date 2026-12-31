@@ -1,8 +1,8 @@
 # better-mcp
 
-[简体中文](./README.zh-CN.md) · [Guide](./docs/guide.md) · [Upgrade](./docs/upgrade.md) · [Benchmarks](./docs/bench.md) · [npm](https://www.npmjs.com/package/@redbao/better-mcp) · [CI](https://github.com/cute-baobao/better-mcp/actions/workflows/ci.yml) · [MIT](./LICENSE)
+[简体中文](./README.zh-CN.md) · [Documentation](https://cute-baobao.github.io/better-mcp/) · [Quick start](./docs/quick-start.md) · [API reference](./docs/api.md) · [Guide](./docs/guide.md) · [Upgrade](./docs/upgrade.md) · [Server comparison](./docs/comparison.md) · [npm](https://www.npmjs.com/package/@redbao/better-mcp) · [CI](https://github.com/cute-baobao/better-mcp/actions/workflows/ci.yml) · [MIT](./LICENSE)
 
-Define MCP tools once in TypeScript. Use the same typed functions in tests, on an HTTP route or over stdio.
+[Start an MCP server](./docs/quick-start.md) in a few lines of TypeScript. Call the same tools in a test, mount them on an HTTP route or connect a client over stdio.
 
 ## Install
 
@@ -104,4 +104,14 @@ npx skills add cute-baobao/better-mcp --skill better-mcp
 
 ## Development
 
-In the checkout run `npm ci`, `npm test` and `npm run --silent test:lab`. Run `npm run bench` for all six in-process paths and three HTTP scenarios. See [how to compare tags and check 128 MiB capacity](./docs/bench.md). Build the bilingual documentation with `npm run docs:build` and open `artifacts/site/index.html`. Follow the [release instructions](./RELEASING.md) for CI and npm verification.
+In the checkout run `npm ci`, `npm test` and `npm run --silent test:lab`. Run `npm run bench` for all six in-process paths and three HTTP scenarios. See [how to compare tags and check 128 MiB capacity](./docs/bench.md). Explore [the seven workloads](./docs/comparison.md) and [individual rounds](./docs/benchmarks/0.1.0.json).
+
+The bilingual [VitePress site](https://cute-baobao.github.io/better-mcp/) has its own dependencies. From the repository root, use pnpm 11.7.0 to preview the site at the printed URL under `/better-mcp/`.
+
+```sh
+pnpm --dir docs/site install --frozen-lockfile --ignore-scripts
+npm run docs:build
+pnpm --dir docs/site preview
+```
+
+Follow the [release instructions](./RELEASING.md) for CI and npm verification.

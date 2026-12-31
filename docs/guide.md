@@ -1,8 +1,10 @@
 # Using better-mcp
 
-[Quick start](../README.md) · [Plugins](./plugins.md) · [Benchmarks](./bench.md) · [Upgrade](./upgrade.md) · [简体中文](./guide.zh-CN.md)
+[Quick start](./quick-start.md) · [API reference](./api.md) · [Plugins](./plugins.md) · [Benchmarks](./bench.md) · [Upgrade](./upgrade.md) · [简体中文](./guide.zh-CN.md)
 
-## Try it
+Start with [a single-file server](./quick-start.md), then learn how to [define a tool](#define-a-tool), [mount an HTTP route](#http-route) or [connect over stdio](#stdio-client).
+
+## Run the repository example
 
 Use Node.js 22.18+ and an ESM project. The package ships only ES modules. Enable TypeScript strict mode and use `NodeNext` or `bundler` module resolution.
 
@@ -29,16 +31,17 @@ The CLI uses [MCP Test Lab](https://github.com/cute-baobao/mcp-test-lab) to open
 
 ### In an application
 
-After [installing the package](../README.md#install), add the optional test client to your ESM application and create a starter in the current directory.
+After [installing the package](./quick-start.md#install), run these commands in an ESM project without an existing `mcp.ts` or `mcp-cases.json`. The starter imports Zod directly. If you chose another package manager, use it for these dependencies too.
 
 ```sh
-npm install -D mcp-test-lab@^2.1.2
+npm install zod@4
+npm install -D mcp-test-lab@2.1.2
 npx --no-install @redbao/better-mcp init
 npx --no-install @redbao/better-mcp list tools
 npx --no-install @redbao/better-mcp cases
 ```
 
-`init` creates [a definition and a case file](../examples/starter) and appends guidance to `AGENTS.md` once. It stops if `mcp.ts` or `mcp-cases.json` already exists. Use `agent-init` to add just the guidance to an existing app.
+`init` creates [a definition and a case file](../examples/starter) and appends guidance to `AGENTS.md` once. Use `agent-init` to add just the guidance to an existing app.
 
 ```sh
 npx --no-install @redbao/better-mcp inspect
@@ -81,6 +84,8 @@ Each command emits one JSON document. Exit 0 means success, 1 a failed check or 
 
 Use a function for a tool with no arguments. Use an object when you need a description, input or context. To move a tool to its own module, wrap its definition in `defineTool`.
 
+This example uses Zod to turn a string into its length. Install `zod@4` in your project if needed. Save all three files together in a new folder inside the project to keep the example separate from any existing `mcp.ts`.
+
 ```ts
 // tools.ts
 import { defineTool } from '@redbao/better-mcp'
@@ -98,7 +103,7 @@ export const measure = defineTool({
 // mcp.ts
 import { defineMcp } from '@redbao/better-mcp'
 import { z } from 'zod'
-import { measure } from './tools.js'
+import { measure } from './tools.ts'
 
 function getLatency({ percentile }: { percentile: number }) {
   return { percentile, ms: 128 } // Sample data
@@ -116,10 +121,24 @@ export const mcp = defineMcp({
     source: { execute: (_, ctx) => ctx.source },
   },
 })
+```
 
-await mcp.call('length', { label: 'hello' }) // 5
-await mcp.call('latency')                   // { percentile: 70, ms: 128 }
-await mcp.call('source')                    // 'local'
+Keep calls in a separate file so the CLI can import `mcp.ts` without executing any tools.
+
+```ts
+// check.ts
+import { mcp } from './mcp.ts'
+
+console.log(await mcp.call('length', { label: 'hello' })) // 5
+console.log(await mcp.call('latency')) // { percentile: 70, ms: 128 }
+console.log(await mcp.call('source')) // local
+await mcp.close()
+```
+
+Run the check from the folder containing the three files.
+
+```sh
+node check.ts
 ```
 
 - Inline tools and `defineTool` accept `annotations` with `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`. Only visible tools advertise these hints in `tools/list`. Use scopes for access control.
