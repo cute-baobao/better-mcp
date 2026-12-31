@@ -1,6 +1,9 @@
 import type { $ZodObject, $ZodShape, $strip, input, output } from 'zod/v4/core'
 import { createServer } from './server.js'
 import type { ToolOutput } from './limits.js'
+import type { Fields, Middleware } from './middleware.js'
+
+export { defineMiddleware, type Middleware, type MiddlewareContext, type Next } from './middleware.js'
 
 export { ToolError, type ToolErrorCode, type ToolOutput } from './limits.js'
 
@@ -50,7 +53,7 @@ export type ToolAnnotations = {
   openWorldHint?: boolean
 }
 
-type ToolSpec<S, C, Scopes = readonly string[]> = {
+type ToolSpec<S, C, Scopes = readonly string[], M = readonly Middleware[]> = {
   name?: never
   description?: string
   /** Client-facing hints only. Access control is enforced separately by scopes. */
@@ -61,13 +64,18 @@ type ToolSpec<S, C, Scopes = readonly string[]> = {
   timeout?: number
   /** Maximum running invocations of this tool on this server instance. */
   concurrency?: number
+  middleware?: M & readonly Middleware[]
   output?: ToolOutput
   input?: S & Schema
   execute: (input: Parsed<S>, ctx: C) => unknown
 }
 
-type Tools<S, C, User> = {
-  [K in keyof S]: (() => unknown) | ToolSpec<S[K], C, [User] extends [never] ? never : readonly string[]>
+type Layers<L> = {
+  [K in keyof L]: (() => unknown) | { middleware?: L[K] }
+}
+type Tools<S, C, User, L> = {
+  [K in keyof S]: (() => unknown) | ToolSpec<S[K], C & Fields<K extends keyof L ? L[K] : []>,
+    [User] extends [never] ? never : readonly string[]>
 }
 
 type CallArgs<T> = T extends { input: infer S }
@@ -114,7 +122,8 @@ export type Server<T> = HttpServer & {
 }
 
 /** Define a reusable tool. Its key in tools determines its public name. */
-export function defineTool<const S, const T, C extends BaseContext = BaseContext>(tool: ToolSpec<S, C> & T): T {
+export function defineTool<const S, const T, C extends BaseContext = BaseContext,
+  const M extends readonly Middleware[] = []>(tool: ToolSpec<S, C & Fields<M>, readonly string[], M> & T): T {
   return tool
 }
 
@@ -124,6 +133,8 @@ export function defineMcp<
   const T extends Record<string, unknown>,
   C extends object = {},
   User extends object = never,
+  const M extends readonly Middleware[] = [],
+  const L = {},
 >(config: {
   name: string
   version?: string
@@ -132,7 +143,8 @@ export function defineMcp<
   auth?: AuthPlugin<User>
   /** Put context before tools so TypeScript can infer its return fields in execute. */
   context?: (ctx: CallContext<User>) => C | Promise<C>
-  tools: Tools<S, CallContext<User> & Omit<C, keyof CallContext<User>>, User> & T
+  middleware?: M
+  tools: Tools<S, CallContext<User> & Omit<C, keyof CallContext<User>> & Fields<M>, User, L> & Layers<L> & T
 }): [User] extends [never] ? Server<T> : HttpServer {
   return createServer(config) as [User] extends [never] ? Server<T> : HttpServer
 }

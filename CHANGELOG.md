@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.7
+
+- Wrap validated calls with global and per-tool middleware. Keep verified identity, signal and request separate from inferred extensions. A short circuit returns `TOOL_REJECTED`. A repeated `next()` never replays business work.
+- Add optional tracing, best-effort audit events and process-local fixed windows in `@redbao/better-mcp/middleware`. No extra dependencies or migration are required. See the [middleware example](examples/middleware.ts).
+
 ## 0.0.6
 
 - Add opt-in tool timeouts (milliseconds), per-instance concurrency and UTF-8 result limits with optional text summaries. Existing tools keep the same defaults.

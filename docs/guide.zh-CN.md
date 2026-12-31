@@ -134,6 +134,41 @@ const mcp = defineMcp({
 
 本地调用失败时抛出带 `code` 的 `ToolError`。开启结果限制后，本地也执行序列化检查，成功仍返回原值。HTTP 与 stdio 统一返回 `isError: true`，文本内容为相同错误码。客户端取消与关闭服务沿用原有传输行为。
 
+### 中间件
+
+```ts
+import { defineMcp, defineMiddleware } from '@redbao/better-mcp'
+import { audit, rateLimit, trace } from '@redbao/better-mcp/middleware'
+
+const timing = defineMiddleware({
+  extend: () => ({ started: performance.now() }),
+  async handle({ tool }, next) {
+    try { await next() }
+    finally { console.error('finished', tool) }
+  },
+})
+
+const mcp = defineMcp({
+  name: 'observed',
+  middleware: [trace(), audit(event => console.error(JSON.stringify(event)))],
+  tools: {
+    read: {
+      middleware: [rateLimit({ limit: 30, windowMs: 60000 }), timing],
+      execute: (_, ctx) => ({ trace: ctx.traceId, elapsed: performance.now() - ctx.started }),
+    },
+  },
+})
+```
+
+先完成鉴权、权限与输入校验，再取得执行名额、启动超时计时并创建应用上下文。进入顺序为全局中间件、工具中间件、执行函数，退出时顺序相反。用 `try/finally` 清理异常和协作取消。全部退出后再编码结果。
+
+- `extend` 返回普通对象，执行函数可直接读取注入的字段。不同层使用不同字段名。框架忽略对 `user`、`scopes`、`request`、`signal` 的覆盖，普通字段重名会拒绝本次调用。用 `defineMiddleware` 保留字段类型，全局列表建议写在 `tools` 前面。
+- 在 `handle` 中调用一次 `await next()`。直接返回会以 `TOOL_REJECTED` 拒绝执行，重复或迟到的调用会抛错。中间件不能替换成功返回值。漏写 await 时，执行名额仍会保留到实际工作结束。
+- 中间件仅收到工具名、新生成的调用 ID、signal、认证标记、scopes 以及显式提供的字段浅只读快照 `locals`。这些字段中不要放凭据。只加载可信的应用代码。
+- 可选入口 `/middleware` 无监控 SDK 依赖。`trace()` 注入 `ctx.traceId`。`audit(sink)` 在执行结束时仅记录工具、调用 ID、认证标记、耗时及执行状态，写入异常会被忽略。需要持久审计时请单独接入可靠存储。`rateLimit` 的同一插件实例共享固定窗口，进程之间独立计数。
+
+运行 `npm run example:middleware` 可查看[示例](../examples/middleware.ts)首次执行成功、第二次被拒绝的结果。日志发往 stderr。
+
 ## 运行入口
 
 | 用法 | 行为 |

@@ -10,15 +10,16 @@ type Configuration = {
   version?: string
   http?: HttpOptions
   tools: unknown
+  middleware?: unknown
   auth?: AuthPlugin<object>
   context?(ctx: BaseContext): ReturnType<ContextFactory>
 }
 
-export function createServer({ name, version = '0.0.1', tools, context, auth, http }: Configuration) {
+export function createServer({ name, version = '0.0.1', tools, context, auth, http, middleware }: Configuration) {
   if (typeof name !== 'string' || !name.trim()) throw new TypeError('A server name is required')
   if (typeof version !== 'string' || !version.trim()) throw new TypeError('Invalid server version')
   if (context !== undefined && typeof context !== 'function') throw new TypeError('Invalid context factory')
-  const registry = compileTools(tools, context)
+  const registry = compileTools(tools, context, middleware)
   const requiredScopes = auth && scopesOf(auth.requiredScopes)
   for (const tool of registry.values()) {
     if (!auth && tool.scopes.length) throw new TypeError(`Tool "${tool.name}" declares scopes but no auth plugin is configured`)

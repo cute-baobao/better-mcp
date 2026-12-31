@@ -134,6 +134,41 @@ All limits are opt-in. No migration is needed. Use positive integers. Invalid co
 
 Local calls throw `ToolError` with a stable `code` and still return the original value on success. With output limits they also perform the wire serialization check. HTTP and stdio return `isError: true` and the same code as a text block. Client cancellation and server shutdown retain the normal transport behavior.
 
+### Middleware
+
+```ts
+import { defineMcp, defineMiddleware } from '@redbao/better-mcp'
+import { audit, rateLimit, trace } from '@redbao/better-mcp/middleware'
+
+const timing = defineMiddleware({
+  extend: () => ({ started: performance.now() }),
+  async handle({ tool }, next) {
+    try { await next() }
+    finally { console.error('finished', tool) }
+  },
+})
+
+const mcp = defineMcp({
+  name: 'observed',
+  middleware: [trace(), audit(event => console.error(JSON.stringify(event)))],
+  tools: {
+    read: {
+      middleware: [rateLimit({ limit: 30, windowMs: 60000 }), timing],
+      execute: (_, ctx) => ({ trace: ctx.traceId, elapsed: performance.now() - ctx.started }),
+    },
+  },
+})
+```
+
+Authentication, scopes and input checks run first. A tool then acquires its execution slot, starts its deadline and builds the application context. Global middleware wraps tool middleware, which wraps execution. Use `try/finally` to unwind on failures and cooperative cancellation. The result is encoded after the chain finishes.
+
+- Return a plain object from `extend` to add fields to the executor. Use distinct field names. The framework ignores attempts to set `user`, `scopes`, `request` or `signal` and rejects colliding application fields. Use `defineMiddleware` to keep inferred types and put the global list before `tools`.
+- Call `await next()` once in `handle`. Returning without calling it rejects the tool with `TOOL_REJECTED`. A second or late call throws. Middleware cannot replace the typed success value. A detached call still holds its slot while the tool runs.
+- Middleware sees the tool name, generated invocation ID, signal, authentication flag, scopes and a shallow read-only `locals` snapshot of explicitly supplied fields. Keep secrets out of these fields. Extensions and middleware are trusted application code.
+- The optional `/middleware` helpers use no monitoring SDK. `trace()` injects `ctx.traceId`. `audit(sink)` emits only the tool, invocation ID, authenticated flag, duration and execution outcome. It runs on completion and ignores sink errors. Use a separate durable audit mechanism when required. `rateLimit` shares one fixed window across uses of that plugin instance. Each process has independent state.
+
+Run `npm run example:middleware` to see [the demo](../examples/middleware.ts) accept one call and reject the next. The log goes to stderr.
+
 ## Run the server
 
 | Entry point | Behavior |

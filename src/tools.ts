@@ -4,6 +4,7 @@ import { parseAsync, strictObject, toJSONSchema, ZodError, type ZodRawShape } fr
 import { $ZodObject, $ZodType } from 'zod/v4/core'
 import type { BaseContext } from './index.js'
 import { outputOptions, withLimits } from './limits.js'
+import { layers, runMiddleware, type Middleware } from './middleware.js'
 import { scopesOf, type identityOf } from './access.js'
 
 export type ContextFactory = (ctx: BaseContext) => object | Promise<object>
@@ -26,7 +27,7 @@ function inputSchema(input: unknown): $ZodObject {
 const emptyInput = strictObject({})
 const emptyJson = toJSONSchema(emptyInput, { io: 'input' })
 
-function compileTool(name: string, definition: unknown, context?: ContextFactory) {
+function compileTool(name: string, definition: unknown, global: readonly Middleware[], context?: ContextFactory) {
   if (!/^[A-Za-z0-9_.-]{1,128}$/.test(name) || name in Object.prototype) {
     throw new TypeError(`Invalid or reserved MCP tool name "${name}"`)
   }
@@ -77,10 +78,12 @@ function compileTool(name: string, definition: unknown, context?: ContextFactory
     },
   }
 
+  const chain = [...global, ...layers(spec.middleware)]
   async function run(parsed: unknown, base: BaseContext): Promise<unknown> {
     base.signal.throwIfAborted()
-    if (!context) return execute(parsed, base)
-    const extra = await context(base)
+    if (!context && !chain.length) return execute(parsed, base)
+    const extra = context ? await context(base) : {}
+    if (chain.length) return runMiddleware(name, chain, base, extra, ctx => execute(parsed, ctx))
     base.signal.throwIfAborted()
     const ctx = { ...extra, ...base }
     if (!base.request) delete ctx.request
@@ -112,12 +115,13 @@ export function listTools(registry: ReadonlyMap<string, CompiledTool>, identity:
   return { tools }
 }
 
-export function compileTools(tools: unknown, context?: ContextFactory) {
+export function compileTools(tools: unknown, context?: ContextFactory, middleware?: unknown) {
+  const global = layers(middleware)
   if (!isRecord(tools)) throw new TypeError('Expected tools to be an object keyed by tool name')
   const registry = new Map<string, CompiledTool>()
   for (const [name, definition] of Object.entries(tools)) {
     try {
-      registry.set(name, compileTool(name, definition, context))
+      registry.set(name, compileTool(name, definition, global, context))
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Invalid tool definition'
       throw new TypeError(`Cannot register "${name}": ${message}`, { cause })

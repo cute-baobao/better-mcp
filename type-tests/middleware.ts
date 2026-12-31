@@ -1,0 +1,77 @@
+import { defineMcp, defineMiddleware, defineTool } from '@redbao/better-mcp'
+import { bearer } from '@redbao/better-mcp/auth'
+import { z } from 'zod'
+
+const request = defineMiddleware({
+  extend: ctx => ({ trace: ctx.invocationId }),
+  handle: async (ctx, next) => {
+    const name: string = ctx.tool
+    const id: string = ctx.invocationId
+    // @ts-expect-error no raw request is exposed to middleware
+    ctx.request
+    // @ts-expect-error middleware cannot grant additional permissions
+    ctx.scopes.push('admin')
+    // @ts-expect-error the next link accepts no context overrides
+    await next({ user: { id: 'admin' } })
+  },
+})
+const audit = defineMiddleware({ extend: async () => ({ before: Date.now() }) })
+const also = defineMiddleware({ extend: () => ({ id: 1 as const }) })
+const standalone = defineTool({
+  middleware: [request, also],
+  input: { id: z.number() },
+  execute: ({ id }, ctx) => {
+    const trace: string = ctx.trace
+    const one: 1 = ctx.id
+    // @ts-expect-error no audit layer
+    ctx.before
+    return id + one
+  },
+})
+const server = defineMcp({
+  name: 'app',
+  middleware: [request],
+  context: () => ({ greeting: 'hi' }),
+  tools: {
+    example: {
+      middleware: [audit, also],
+      input: { word: z.string().transform(text => text.length) },
+      execute: ({ word }, ctx) => {
+        const counter: number = word
+        const before: number = ctx.before
+        const trace: string = ctx.trace
+        const id: 1 = ctx.id
+        const greeting: string = ctx.greeting
+        // @ts-expect-error no auth plugin
+        ctx.user
+        // @ts-expect-error middleware fields keep their inferred type
+        ctx.trace.toFixed()
+        return { before, trace, counter, greeting, id }
+      },
+    },
+    other: { execute: (_, ctx) => {
+      // @ts-expect-error per-tool injection is isolated
+      ctx.before
+      return ctx.trace
+    } },
+  },
+})
+const result: Promise<{ before: number; trace: string; counter: number; greeting: string; id: 1 }> =
+  server.call('example', { word: 'hello' })
+const other: Promise<string> = server.call('other')
+// @ts-expect-error callers still provide raw inputs
+server.call('example', { word: 42 })
+defineMcp({ name: 'standalone', tools: { standalone } })
+defineMcp({
+  name: 'auth', auth: bearer(() => ({ user: { id: 1 } })),
+  middleware: [defineMiddleware({ extend: () => ({ user: false, signal: 'no', scopes: ['more'] }) })],
+  tools: { write: { scopes: ['edit'], execute: (_, ctx) => {
+    const id: number = ctx.user.id
+    const signal: AbortSignal = ctx.signal
+    return id
+  } } },
+})
+// @ts-expect-error middleware is a list
+defineMcp({ name: 'bad', middleware: request, tools: {} })
+// @ts-expect-error middleware cannot replace a typed result
+defineMiddleware({ handle: async () => ({ something: 123 }) })

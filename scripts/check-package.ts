@@ -37,7 +37,7 @@ try {
   }
   for (const path of [manifest.bin['better-mcp'], '.agents/skills/better-mcp/SKILL.md',
     'examples/auth/README.md', 'examples/auth/README.zh-CN.md', 'examples/auth/mcp.ts', 'examples/auth/oauth.ts',
-    'examples/starter/AGENTS.md', 'examples/starter/mcp.ts', 'examples/starter/mcp-cases.json']) {
+    'examples/middleware.ts', 'examples/starter/AGENTS.md', 'examples/starter/mcp.ts', 'examples/starter/mcp-cases.json']) {
     assert.ok(files.has(path), path)
   }
   writeFileSync(join(cwd, 'package.json'), JSON.stringify({ private: true, type: 'module' }))
@@ -53,15 +53,16 @@ try {
     import { apiKey } from '@redbao/better-mcp/auth'
     import { betterAuth } from '@redbao/better-mcp/better-auth'
     import { toHonoHandler } from '@redbao/better-mcp/hono'
+    import { trace } from '@redbao/better-mcp/middleware'
     import { clerk } from '@redbao/better-mcp/clerk'
     import { authJs } from '@redbao/better-mcp/auth-js'
     const server = defineMcp({
-      name: 'protected',
+      name: 'protected', middleware: [trace()],
       http: { responseMode: 'json' },
       auth: apiKey(key => key ? { user: { id: 1 } } : null),
       tools: { profile: {
         annotations: { readOnlyHint: true }, timeout: 500, concurrency: 3, output: { maxBytes: 256 },
-        execute: (_, ctx) => ctx.user.id.toFixed(),
+        execute: (_, ctx) => ctx.traceId + ctx.user.id.toFixed(),
       } },
     })
     toHonoHandler(server)
@@ -81,6 +82,15 @@ try {
     assert.equal(await mcp.call('ping'), 'pong')
     await assert.rejects(mcp.call('limit'), { name: 'ToolError', code: 'RESULT_TOO_LARGE' })
     await mcp.close()
+    const { audit, trace, rateLimit } = await import('@redbao/better-mcp/middleware')
+    const events = []
+    const traced = defineMcp({ name: 'audit', middleware: [trace(), audit(e => events.push(e))], tools: {
+      run: { middleware: [rateLimit({ limit: 1, windowMs: 60000 })], execute: (_, ctx) => ctx.traceId },
+    } })
+    assert.equal(await traced.call('run'), events[0].invocationId)
+    await assert.rejects(traced.call('run'), { code: 'TOOL_REJECTED' })
+    assert.deepEqual(events.map(event => event.outcome), ['completed', 'rejected'])
+    await traced.close()
     const locked = defineMcp({ name: 'private', auth: apiKey(() => null), tools: {} })
     const missing = await locked.fetch(new Request('https://example.test/mcp', { method: 'POST' }))
     assert.equal(missing.status, 401)

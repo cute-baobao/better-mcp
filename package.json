@@ -1,6 +1,6 @@
 {
   "name": "@redbao/better-mcp",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "description": "Define typed MCP tools once and run them locally, over HTTP, or on stdio.",
   "license": "MIT",
   "publishConfig": {
@@ -30,6 +30,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./middleware": {
+      "types": "./dist/plugins.d.ts",
+      "default": "./dist/plugins.js"
     },
     "./auth": {
       "types": "./dist/auth/index.d.ts",
@@ -92,10 +96,13 @@
     "!dist/*.d.js",
     "dist/index.d.ts",
     "dist/limits.d.ts",
+    "dist/middleware.d.ts",
+    "dist/plugins.d.ts",
     "dist/adapters",
     "dist/auth",
     "dist/cli/*.js",
     "examples/auth",
+    "examples/middleware.ts",
     "examples/starter",
     ".agents/skills/better-mcp/SKILL.md",
     "README.zh-CN.md"
@@ -108,6 +115,7 @@
     "check": "npm run build && tsc --noEmit",
     "test": "npm run check && node --test --test-timeout=15000 test/*.test.ts",
     "mcp": "node dist/cli/index.js --entry examples/mcp.ts",
+    "example:middleware": "npm run --silent build && node examples/middleware.ts",
     "test:lab": "npm run --silent mcp -- cases",
     "test:auth": "npm run build && node --test --test-timeout=20000 test/auth*.test.ts",
     "test:package": "node scripts/check-package.ts",

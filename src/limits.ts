@@ -1,6 +1,6 @@
 import type { BaseContext } from './index.js'
 
-export type ToolErrorCode = 'TOOL_TIMEOUT' | 'TOOL_BUSY' | 'RESULT_TOO_LARGE'
+export type ToolErrorCode = 'TOOL_TIMEOUT' | 'TOOL_BUSY' | 'RESULT_TOO_LARGE' | 'TOOL_REJECTED'
 
 /** A stable public code, independent of the transport or the underlying exception. */
 export class ToolError extends Error {
@@ -16,7 +16,7 @@ export class ToolError extends Error {
 export function failureMessage(name: string, error: unknown) {
   if (error instanceof ToolError) {
     const code = error.code
-    if (code === 'TOOL_TIMEOUT' || code === 'TOOL_BUSY' || code === 'RESULT_TOO_LARGE') return code
+    if (code === 'TOOL_TIMEOUT' || code === 'TOOL_BUSY' || code === 'RESULT_TOO_LARGE' || code === 'TOOL_REJECTED') return code
   }
   return `Tool "${name}" failed`
 }
