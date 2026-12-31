@@ -179,6 +179,10 @@ Local calls throw `ToolError` with a stable `code` and still return the original
 
 ### Middleware
 
+Start by [logging a ping call](./plugins.md#log-a-ping-call). Use `handle(ctx, next)` to control execution and `extend(ctx)` to add fields for the tool. See [all six middleware fields](./plugins.md#what-is-in-ctx).
+
+Here we combine built-in and custom middleware. Every tool gets tracing and auditing. Only `read` gets the rate limit and timer.
+
 ```ts
 import { defineMcp, defineMiddleware } from '@redbao/better-mcp'
 import { audit, rateLimit, trace } from '@redbao/better-mcp/middleware'
@@ -273,11 +277,11 @@ For legacy batches, a successful JSON response is an array even when only one it
 
 ### Parsed request bodies
 
-If middleware has already read or decompressed the JSON, pass the same request and its JSON value to `mcp.fetchParsed(request, payload)`. The handler normalizes the value to a JSON snapshot and checks the 4 MiB limit. Origin, authentication, scope, protocol and input checks still apply. Headers and cancellation come from the original request. Bound decompression in the host application and redact sensitive headers in trusted middleware when necessary.
+If your web framework's route middleware has already read or decompressed the JSON, pass the same request and its JSON value to `mcp.fetchParsed(request, payload)`. The handler normalizes the value to a JSON snapshot and checks the 4 MiB limit. Origin, authentication, scope, protocol and input checks still apply. Headers and cancellation come from the original request. Bound decompression in the host application and redact sensitive headers in trusted middleware when necessary.
 
 For an unread body, pass the request straight to `mcp.fetch(request)`. The adapters reuse cached Hono JSON and parsed Express, Fastify and Koa bodies automatically.
 
-Use the validated first argument of `execute` for tool input. The transport consumes the request body, including on legacy SSE routes. Read headers and the URL from `ctx.request`. Perform any checks that need the original bytes in middleware before dispatch.
+Use the validated first argument of `execute` for tool input. The transport consumes the request body, including on legacy SSE routes. Read headers and the URL from `ctx.request`. Run checks that need the original bytes in your web framework's route middleware before dispatch.
 
 ### Small deployments
 

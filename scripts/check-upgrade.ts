@@ -5,6 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { middlewareExamples } from './middleware-examples.ts'
 import { publicApi } from './public-api.ts'
 
 const { values } = parseArgs({ options: {
@@ -194,15 +195,13 @@ function quickStart(language: 'en' | 'zh-CN') {
     '\nawait mcp.close()\nif (total !== 5) throw Error("add")\n')
   p.install(2, 'zod', '@types/node', 'mcp-test-lab')
   copyFileSync(join(p.pkg, 'examples/middleware.ts'), join(p.cwd, 'middleware.ts'))
-  const guide = read(join(root, language === 'en' ? 'docs/plugins.md' : 'docs/plugins.zh-CN.md'))
-  const plugin = guide.match(/```ts\n([\s\S]*?)\n```/)?.[1]
-  assert.ok(plugin)
-  p.put('maintenance.ts', plugin)
+  const plugins = middlewareExamples(language)
+  for (const [name, code] of plugins) p.put(name, code)
   const migration = read(join(root, language === 'en' ? 'docs/upgrade.md' : 'docs/upgrade.zh-CN.md'))
   const example = migration.match(/```ts\n([\s\S]*?)\n```/)?.[1]
   assert.ok(example)
   p.put('migrate.ts', example)
-  p.check('start.ts', 'middleware.ts', 'maintenance.ts', 'migrate.ts')
+  p.check('start.ts', 'middleware.ts', ...plugins.keys(), 'migrate.ts')
   assert.match(p.node('migrate.ts'), /saved: true, view: 'compact'/)
   const custom = JSON.parse(p.node('maintenance.ts'))
   assert.deepEqual(custom, { revision: 1, writes: 1, code: 'TOOL_REJECTED' })

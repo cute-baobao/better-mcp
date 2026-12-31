@@ -67,6 +67,17 @@ await mcp.close()
 | `concurrency` | 单个实例上该工具同时运行的调用数上限。超时后，任务实际结束才会释放名额。 |
 | `output` | 配置时必须提供 `maxBytes`，按 UTF-8 字节数限制工具结果。可用 `text` 替换文本部分，保留结构化数据。 |
 
+## defineMiddleware
+
+`defineMiddleware({ handle, extend })` 保留中间件的类型，至少提供一个函数。把返回的对象放进服务的 `middleware` 数组，或只放到指定工具的 `middleware` 数组里。
+
+| 回调 | 何时使用 |
+| --- | --- |
+| `handle(ctx, next)` | 调用一次 `await next()` 放行并等待下一层，或直接返回让调用以 `TOOL_REJECTED` 失败。`next` 的类型是 `() => Promise<void>`。 |
+| `extend(ctx)` | 返回普通对象或解析为普通对象的 Promise。新增字段在本层 `handle` 和后续中间件的 `ctx.locals` 中可读，工具直接从 `ctx` 读取，例如 `ctx.greeting`。 |
+
+两个回调都接收 `MiddlewareContext`，包含 `tool`、`invocationId`、`signal`、`authenticated`、`scopes` 和 `locals`。在 `execute(input, ctx)` 中使用校验后的参数。参见[字段说明](./plugins.zh-CN.md#ctx-能拿到什么)和[传递自定义数据](./plugins.zh-CN.md#把数据传给工具)。
+
 ## mcp.call
 
 `await mcp.call(name, input?)` 在本地校验输入，返回原始 JavaScript 值。TypeScript 会检查工具名和参数。工具接受空对象时，可以省略输入。配置了 `output` 时，本地结果也要通过序列化和大小检查。
@@ -88,7 +99,7 @@ import { mcp } from './hello.ts'
 export const POST = mcp.fetch
 ```
 
-如果中间件已经读取了 JSON 请求体，请把原请求和解析结果传给 `mcp.fetchParsed(request, parsedBody)`。两种方法都会检查来源、认证和 4 MiB 请求体上限。
+如果 Web 框架的路由中间件已经读取了 JSON 请求体，请把原请求和解析结果传给 `mcp.fetchParsed(request, parsedBody)`。两种方法都会检查来源、认证和 4 MiB 请求体上限。
 
 默认模式下，旧协议客户端应发送 `Content-Type: application/json` 和 `Accept: application/json, text/event-stream`。调用成功时返回 SSE 流。解码前先看响应的内容类型。通知请求可能返回空的 HTTP 202 响应。
 

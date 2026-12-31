@@ -179,6 +179,10 @@ const mcp = defineMcp({
 
 ### 中间件
 
+第一次写中间件，可以从[给 ping 打日志](./plugins.zh-CN.md#给-ping-加两行日志)开始。`handle(ctx, next)` 控制是否放行，`extend(ctx)` 给工具添加字段。详见[中间件能读取的六个字段](./plugins.zh-CN.md#ctx-能拿到什么)。
+
+下面把内置插件和自定义中间件组合起来。所有工具共用追踪和审计，只有 `read` 使用限流和计时。
+
 ```ts
 import { defineMcp, defineMiddleware } from '@redbao/better-mcp'
 import { audit, rateLimit, trace } from '@redbao/better-mcp/middleware'
@@ -273,11 +277,11 @@ await mcp.close()
 
 ### 已解析的请求体
 
-中间件已读取或解压 JSON 时，使用 `mcp.fetchParsed(request, payload)` 传入同一请求和它的 JSON 值。框架会按 JSON 规则生成快照并检查 4 MiB 上限，继续执行 Origin、身份、权限、协议和参数校验。请求头和取消信号来自原始请求。对压缩数据，请在宿主解压时也限制输出大小。宿主需要隐藏敏感头时，先在受信任的中间件中完成处理。
+Web 框架的路由中间件已读取或解压 JSON 时，使用 `mcp.fetchParsed(request, payload)` 传入同一请求和它的 JSON 值。框架会按 JSON 规则生成快照并检查 4 MiB 上限，继续执行 Origin、身份、权限、协议和参数校验。请求头和取消信号来自原始请求。对压缩数据，请在宿主解压时也限制输出大小。宿主需要隐藏敏感头时，先在受信任的中间件中完成处理。
 
 只在入口读取一次请求体。尚未读取时，把请求直接交给 `mcp.fetch(request)`。内置适配器会自动复用 Hono 的 JSON 缓存或 Express、Fastify 和 Koa 提供的请求体。
 
-传输层会读取请求体，旧版 SSE 路由也一样。在 `execute` 里从第一个参数读取已校验的工具输入，通过 `ctx.request` 读取请求头和 URL。需要原始字节的校验应在分发前由中间件完成。
+传输层会读取请求体，旧版 SSE 路由也一样。在 `execute` 里从第一个参数读取已校验的工具输入，通过 `ctx.request` 读取请求头和 URL。需要原始字节的校验应由 Web 框架的路由中间件在分发前完成。
 
 ### 缩小部署体积
 

@@ -116,3 +116,43 @@
   .vp-doc :is(th,td) { padding: 4px; white-space: normal; }
   .doc-tools { display: none; }
 }
+
+/* Keep the tutorial usable with static HTML and native keyboard controls. */
+.middleware-guide .sample-file { font-size: 14px; }
+.middleware-guide .sample-file::before { content: '↓ '; text-decoration: none; display: inline-block; margin-right: 6px; }
+.middleware-guide .call-source { margin-top: 24px; padding: 0; border: 0; min-width: 0; }
+.call-source legend { font-weight: 600; padding: 0; }
+.call-source label { display: inline-flex; align-items: center; gap: 7px; min-height: 42px; margin-right: 14px; cursor: pointer; font-size: 14px; }
+.call-source input { appearance: auto; width: 16px; height: 16px; accent-color: var(--chart-accent); cursor: pointer; }
+.call-source label:has(:checked) { color: var(--chart-accent); }
+.middleware-guide .call-source + table { margin-top: 4px; }
+.call-source + table tbody td:first-child { font-weight: 600; }
+.call-source + table tbody td:nth-child(n+3) code { color: var(--syntax-string); }
+@media screen {
+  .call-source:has([value=local]:checked) + table :is(th,td):nth-child(4),
+  .call-source:has([value=http]:checked) + table :is(th,td):nth-child(3) { display: none; }
+}
+@media screen and (min-width: 681px) {
+  .middleware-guide .call-source + table { display: table; width: 100%; }
+  .call-source + table th:nth-child(n+3) { width: 30%; }
+}
+@media screen and (max-width: 680px) {
+  .middleware-guide .vp-doc thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .middleware-guide .vp-doc tbody { display: block; }
+  .middleware-guide .vp-doc tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 12px; }
+  .middleware-guide .vp-doc tr:last-child { border-bottom: 1px solid var(--vp-c-divider); }
+  .middleware-guide .vp-doc td { min-width: 0; overflow-wrap: anywhere; padding: 0; border: none; }
+  .middleware-guide .vp-doc td:first-child { font-weight: 600; }
+  .middleware-guide .vp-doc td:last-child { flex-basis: 100%; }
+  .middleware-guide .call-source + table td:nth-child(2) { order: 1; flex-basis: 100%; }
+  .middleware-guide .call-source + table td:nth-child(n+3) { margin-left: auto; flex-basis: auto; }
+}
+@media print {
+  .call-source { display: none; }
+}

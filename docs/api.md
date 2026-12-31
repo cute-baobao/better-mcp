@@ -67,6 +67,17 @@ await mcp.close()
 | `concurrency` | Maximum active calls to this tool on one instance. Timed-out work holds its slot until it settles. |
 | `output` | Requires `maxBytes` for the UTF-8 tool result. Optional `text` replaces the text block while preserving structured data. |
 
+## defineMiddleware
+
+`defineMiddleware({ handle, extend })` preserves the middleware's type. Supply at least one of the two functions. Register the returned object in the server's `middleware` array or in a single tool's `middleware` array.
+
+| Callback | When to use it |
+| --- | --- |
+| `handle(ctx, next)` | Call `await next()` once to run and wait for the next layer, or return early to reject with `TOOL_REJECTED`. The type of `next` is `() => Promise<void>`. |
+| `extend(ctx)` | Return a plain object or a promise of one. The current `handle` and later middleware read its fields in `ctx.locals`. Tools read them directly on `ctx`. |
+
+Both callbacks receive a `MiddlewareContext` with `tool`, `invocationId`, `signal`, `authenticated`, `scopes` and `locals`. Access parsed arguments in `execute(input, ctx)`. See the [field reference](./plugins.md#what-is-in-ctx) and [passing data to a tool](./plugins.md#pass-data-to-a-tool).
+
 ## mcp.call
 
 `await mcp.call(name, input?)` validates the input locally and returns the original JavaScript value. TypeScript checks the name and arguments. Omit the input when the tool accepts an empty object. With `output` configured, the result must also pass the serialization and size checks.
@@ -88,7 +99,7 @@ import { mcp } from './hello.ts'
 export const POST = mcp.fetch
 ```
 
-If middleware has already read the JSON body, use `mcp.fetchParsed(request, parsedBody)` with the original request. Both methods enforce the same origin, authentication and 4 MiB request size checks.
+If your web framework's route middleware has already read the JSON body, use `mcp.fetchParsed(request, parsedBody)` with the original request. Both methods enforce the same origin, authentication and 4 MiB request size checks.
 
 For a legacy call in default mode, send `Content-Type: application/json` and `Accept: application/json, text/event-stream`. A successful call returns an SSE stream. Check the response content type before decoding it. A notification can return HTTP 202 with an empty body.
 

@@ -56,6 +56,52 @@ test('global and tool layers wrap execution once, including exceptions and short
   assert.deepEqual(records, ['in app', 'out app'])
 })
 
+test('each hook gets a metadata snapshot and only the caller gets the result', async t => {
+  const seen: string[] = []
+  const outer = defineMiddleware({
+    extend(ctx) {
+      assert.deepEqual(ctx.locals, { locale: 'en' })
+      seen.push(ctx.invocationId)
+      return { greeting: 'Hello' }
+    },
+    async handle(ctx, next) {
+      assert.deepEqual(Object.keys(ctx).sort(), ['authenticated', 'invocationId', 'locals', 'scopes', 'signal', 'tool'])
+      assert.equal(ctx.authenticated, false)
+      assert.deepEqual(ctx.scopes, [])
+      assert.deepEqual(ctx.locals, { locale: 'en', greeting: 'Hello' })
+      seen.push(ctx.invocationId)
+      assert.equal(await next(), undefined)
+      assert.deepEqual(ctx.locals, { locale: 'en', greeting: 'Hello' })
+    },
+  })
+  const inner = defineMiddleware({
+    extend(ctx) {
+      assert.equal(ctx.locals.greeting, 'Hello')
+      seen.push(ctx.invocationId)
+      return { punctuation: '!' }
+    },
+  })
+  const mcp = defineMcp({
+    name: 'greetings', context: () => ({ locale: 'en' }), middleware: [outer],
+    tools: {
+      greet: {
+        middleware: [inner], input: { name: z.string().min(1) },
+        execute: ({ name }, ctx) => {
+          assert.equal(ctx.locale, 'en')
+          assert.ok(!('locals' in ctx))
+          return ctx.greeting + ' ' + name + ctx.punctuation
+        },
+      },
+    },
+  })
+  t.after(() => mcp.close())
+  await assert.rejects(mcp.call('greet', { name: '' }))
+  assert.deepEqual(seen, [])
+  assert.equal(await mcp.call('greet', { name: 'Ada' }), 'Hello Ada!')
+  assert.equal(seen.length, 3)
+  assert.equal(new Set(seen).size, 1)
+})
+
 test('a second, detached or late next cannot repeat a write or free capacity early', async t => {
   let writes = 0
   let late: Next | undefined

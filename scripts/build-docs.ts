@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileS
 import { join, posix, resolve } from 'node:path'
 import { marked } from 'marked'
 import { base, host, repo, sections } from '../docs/site/.vitepress/pages.ts'
+import { middlewareExamples } from './middleware-examples.ts'
 
 const root = resolve(import.meta.dirname, '..')
 const site = join(root, 'docs/site')
@@ -60,6 +61,32 @@ function installs(body: string) {
   return body.replace(last, '```\n\n::: code-group\n\n' + options.join('\n\n') + '\n\n:::')
 }
 
+const examples = middlewareExamples('en')
+assert.deepEqual(examples, middlewareExamples('zh-CN'), 'The bilingual middleware downloads must match')
+function middlewareGuide(body: string, zh: boolean) {
+  for (const [name, source] of examples) {
+    const block = '```ts\n' + source + '```'
+    assert.ok(body.includes(block), name)
+    const path = 'examples/middleware/' + name
+    const label = (zh ? '下载 ' : 'Download ') + name
+    body = body.replace(
+      block,
+      () => `${block}\n\n<a class="sample-file" href="${base}${path}" download="${name}">${label}</a>`,
+    )
+  }
+  // Present the very same Markdown table as a switchable walkthrough. Without CSS
+  // (or in a Markdown download) both sets of values are available side by side.
+  const flow = marked.lexer(body).find((t) => t.type === 'table' && t.header[3]?.text.includes('x-locale'))
+  assert.ok(flow, 'The greet example needs local and HTTP values')
+  const controls = `<fieldset class="call-source">
+  <legend>${zh ? '逐步查看 greet 的数据' : 'Follow the data through greet'}</legend>
+  <label><input type="radio" name="source" value="local" checked> mcp.call</label>
+  <label><input type="radio" name="source" value="http"> HTTP · x-locale: zh</label>
+</fieldset>`
+  body = body.replace(flow.raw, () => controls + '\n\n' + flow.raw)
+  return '---\npageClass: middleware-guide\n---\n\n' + body
+}
+
 function markdown(source: string, slug: string) {
   const zh = slug.startsWith('zh/')
   let body = read(source)
@@ -75,8 +102,7 @@ function markdown(source: string, slug: string) {
       } else if (url !== token.href) {
         downloads.set(token.raw, token.raw.replace('](' + token.href + ')', '](' + url + ')'))
       }
-      if (url !== token.href)
-        anchors.set(token.raw, token.raw.replace('](' + token.href + ')', '](' + url + ')'))
+      if (url !== token.href) anchors.set(token.raw, token.raw.replace('](' + token.href + ')', '](' + url + ')'))
     }
   })
   let raw = body
@@ -87,6 +113,7 @@ function markdown(source: string, slug: string) {
   body = body.replace(/^(# .+\n)\n\[[^\n]+ · \[[^\n]+\n/, '$1')
   if (slug.endsWith('overview')) body = body.replace(/^# better-mcp$/m, zh ? '# 项目概览' : '# Overview')
   if (slug.endsWith('getting-started')) body = installs(body)
+  if (slug.endsWith('plugins')) body = middlewareGuide(body, zh)
   if (slug.endsWith('comparison')) {
     const path = (zh ? '../../' : '../') + '.vitepress/theme/BenchmarkExplorer.vue'
     body =
@@ -96,7 +123,9 @@ function markdown(source: string, slug: string) {
   return body + `\n[${zh ? '查看本页源码' : 'View page source'}](${repo}/blob/main/${source})\n`
 }
 
-for (const dir of ['public/markdown/zh', 'public/zh', 'zh']) mkdirSync(join(src, dir), { recursive: true })
+for (const dir of ['public/markdown/zh', 'public/zh', 'public/examples/middleware', 'zh'])
+  mkdirSync(join(src, dir), { recursive: true })
+for (const [name, source] of examples) writeFileSync(join(src, 'public/examples/middleware', name), source)
 for (const [from, to] of assets) copyFileSync(join(root, from), join(src, 'public', to))
 const study = JSON.parse(read('docs/benchmarks/0.1.0.json'))
 assert.equal(study.field.samples, 405)
@@ -176,11 +205,7 @@ for (const [file, content] of html) {
       .replaceAll('&#39;', "'")
       .replaceAll('&gt;', '>')
     const quickStart = read(file.startsWith('zh/') ? 'docs/quick-start.zh-CN.md' : 'docs/quick-start.md')
-    assert.equal(
-      sample,
-      quickStart.match(/^```ts\n([\s\S]*?)\n```/m)?.[1],
-      'Home and quick start samples differ',
-    )
+    assert.equal(sample, quickStart.match(/^```ts\n([\s\S]*?)\n```/m)?.[1], 'Home and quick start samples differ')
   }
 }
 let links = 0

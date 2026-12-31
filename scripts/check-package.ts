@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { checkBundle } from './check-bundle.ts'
 import { bundleEdge } from './edge-bundle.ts'
+import { middlewareExamples } from './middleware-examples.ts'
 
 const { values } = parseArgs({ options: { 'out-dir': { type: 'string' } } })
 const root = resolve(import.meta.dirname, '..')
@@ -50,6 +51,38 @@ function verifyQuickStart() {
   console.log('Verified the English and Chinese quick start examples over HTTP and locally.')
 }
 
+function verifyMiddlewareExamples() {
+  const examples = middlewareExamples('en')
+  assert.deepEqual(examples, middlewareExamples('zh-CN'), 'The bilingual middleware examples must match')
+  for (const [name, code] of examples) writeFileSync(join(cwd, name), code)
+  function checkOutput(file: string, stdout: string, stderr = '') {
+    const run = spawnSync(process.execPath, [file], { cwd, encoding: 'utf8', timeout: 15_000 })
+    assert.equal(run.status, 0, file + ' ' + (run.error?.message ?? run.stderr))
+    assert.equal(run.stdout.trim(), stdout, file + ' result')
+    assert.equal(run.stderr.trim(), stderr, file + ' log')
+  }
+  checkOutput('log.ts', 'pong', 'before ping\nafter ping')
+  checkOutput('greet.ts', 'Hello Ada', 'greet en Hello')
+  // Exercise the HTTP column of the walkthrough against the same tool, without a fixed port.
+  const greet = examples.get('greet.ts')!
+  const local = "console.log(await mcp.call('greet', { name: 'Ada' }))"
+  assert.ok(greet.includes(local))
+  writeFileSync(join(cwd, 'greet-http.ts'), greet.replace(local, `
+    const response = await mcp.fetch(new Request('http://localhost/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-locale': 'zh' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'greet', arguments: { name: 'Ada' } } }),
+    }))
+    if (!response.ok) throw Error(String(response.status))
+    const event = (await response.text()).split('data: ')[1]
+    console.log(JSON.parse(event).result.content[0].text)
+  `))
+  checkOutput('greet-http.ts', '你好 Ada', 'greet zh 你好')
+  checkOutput('maintenance.ts', '{"revision":1,"writes":1,"code":"TOOL_REJECTED"}')
+  console.log('Verified logs, local and HTTP context fields and write rejection in both middleware guides.')
+  return [...examples.keys()]
+}
+
 try {
   const packed = execFileSync(process.execPath, [npm, 'pack', '--json', '--pack-destination', cwd],
     { cwd: root, encoding: 'utf8' })
@@ -76,6 +109,7 @@ try {
   writeFileSync(join(cwd, 'package.json'), JSON.stringify({ private: true, type: 'module' }))
   install(join(cwd, pkg.filename), 'zod@4')
   verifyQuickStart()
+  const middlewareFiles = verifyMiddlewareExamples()
   for (const optional of [
     'h3', 'hono', 'express', 'fastify', 'koa', 'next', 'nuxt', 'mcp-test-lab',
     'better-auth', '@better-auth/mcp', 'jose', '@clerk/backend', '@auth/core', 'bun-types', 'esbuild', 'marked',
@@ -110,7 +144,7 @@ try {
     server.call('profile')
   `)
   node(join(root, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--target', 'ES2022',
-    '--module', 'NodeNext', '--exactOptionalPropertyTypes', 'consumer.ts')
+    '--module', 'NodeNext', '--exactOptionalPropertyTypes', 'consumer.ts', ...middlewareFiles)
   node('--input-type=module', '--eval', `
     import assert from 'node:assert/strict'
     import { defineMcp } from '@redbao/better-mcp'

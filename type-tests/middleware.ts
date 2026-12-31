@@ -9,6 +9,15 @@ const request = defineMiddleware({
     const id: string = ctx.invocationId
     // @ts-expect-error no raw request is exposed to middleware
     ctx.request
+    // @ts-expect-error the verified user object stays out of middleware
+    ctx.user
+    // @ts-expect-error parsed arguments go directly to execute
+    ctx.input
+    // @ts-expect-error the tool result is not middleware metadata
+    ctx.result
+    // @ts-expect-error locals must be narrowed before use
+    const trace: string = ctx.locals.trace
+    const proceed: () => Promise<void> = next
     // @ts-expect-error middleware cannot grant additional permissions
     ctx.scopes.push('admin')
     // @ts-expect-error the next link accepts no context overrides
