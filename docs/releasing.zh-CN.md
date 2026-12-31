@@ -51,7 +51,7 @@ npm run docs:build
 pnpm --dir docs/site preview
 ```
 
-构建产物位于 `artifacts/site/`。打开预览服务输出的本地 HTTP 地址，保留路径 `/better-mcp/`。检查中英文页面后，按 Ctrl+C 关闭预览服务。
+构建产物位于 `artifacts/site/`。打开预览服务输出的本机回环地址，默认为 `http://127.0.0.1:4173/better-mcp/`。如 4173 已占用，在预览命令末尾加上 `--port 4174`。检查中英文页面后，按 Ctrl+C 关闭预览服务。
 
 在仓库的 **Settings → Pages** 中选择 **GitHub Actions** 作为发布来源。CI 会检查 API 清单和文档链接，将站点作为 `docs-site` 单独上传。[Pages 工作流](../.github/workflows/pages.yml)仅在 `main` 当前提交通过 CI 后部署站点。npm 包由独立的标签工作流发布。已有标签继续执行其对应提交中的检查。
 

@@ -51,7 +51,7 @@ npm run docs:build
 pnpm --dir docs/site preview
 ```
 
-The build writes the bilingual site to `artifacts/site/`. Open the local HTTP address printed by the preview server, including the `/better-mcp/` path. Check both languages, then stop the server with Ctrl+C.
+The build writes the bilingual site to `artifacts/site/`. Open the loopback URL printed by the preview server, normally `http://127.0.0.1:4173/better-mcp/`. If port 4173 is busy, append `--port 4174` to the preview command. Check both languages, then stop the server with Ctrl+C.
 
 In the repository's **Settings → Pages**, choose **GitHub Actions** as the source. CI checks the API inventory and documentation links and uploads `docs-site` separately from the npm archive. The [Pages workflow](./.github/workflows/pages.yml) deploys the site only after CI succeeds for the current `main` commit. Publishing to npm follows the independent tag workflow. Existing tags keep the checks recorded at their own commits.
 
